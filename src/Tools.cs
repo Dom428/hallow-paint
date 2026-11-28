@@ -1,0 +1,415 @@
+// Hallow Paint - the tools on the canvas: mouse / pen input to the operations in Ops.cs, live previews (selection outlines, shapes
+// while dragging, the brush outline), the text box (editable until committed), space-drag panning and Ctrl+wheel zoom.
+// A pen's pressure comes from WPF's stylus points (only when the pen reports it; a mouse always draws at full pressure).
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace HallowPaint
+{
+    public class ToolInfo
+    {
+        public string Id, Name, Icon, Key, Hint;
+        public ToolInfo(string id, string name, string icon, string key, string hint) { Id = id; Name = name; Icon = icon; Key = key; Hint = hint; }
+        public static readonly List<ToolInfo> All = new List<ToolInfo> {
+            new ToolInfo("rect-select", "Rectangle select", "tool-sel-rect", "S", "Drag to select. Ctrl adds, Alt subtracts, Shift makes a square."),
+            new ToolInfo("ellipse-select", "Ellipse select", "tool-sel-ellipse", "S", "Drag to select an ellipse. Ctrl adds, Alt subtracts, Shift makes a circle."),
+            new ToolInfo("lasso", "Lasso select", "tool-lasso", "S", "Draw around what you want. Ctrl adds, Alt subtracts."),
+            new ToolInfo("wand", "Magic wand", "wand-magic-sparkles", "W", "Click to select similar colours. Ctrl adds, Alt subtracts."),
+            new ToolInfo("move", "Move selection", "tool-move", "M", "Drag to move the selected pixels (the whole layer when nothing is selected)."),
+            new ToolInfo("brush", "Brush", "tool-brush", "B", "Left = primary colour, right = secondary. [ and ] change the size."),
+            new ToolInfo("pencil", "Pencil", "tool-pencil", "P", "One pixel, exactly the colour, no smoothing."),
+            new ToolInfo("eraser", "Eraser", "eraser", "E", "Erases to transparent. [ and ] change the size."),
+            new ToolInfo("fill", "Fill", "tool-bucket", "F", "Click to fill similar colours (left = primary, right = secondary)."),
+            new ToolInfo("line", "Line", "tool-line", "O", "Drag to draw a line. Shift snaps to 45 degrees."),
+            new ToolInfo("arrow", "Arrow", "tool-arrow", "O", "Drag from the tail to the tip."),
+            new ToolInfo("rect", "Rectangle", "tool-rect", "U", "Drag to draw. Shift makes a square."),
+            new ToolInfo("ellipse", "Ellipse", "tool-ellipse", "U", "Drag to draw. Shift makes a circle."),
+            new ToolInfo("text", "Text", "font", "T", "Click to type. Change the font, size and colour while you type; Ctrl+Enter or clicking elsewhere commits, Esc cancels."),
+            new ToolInfo("picker", "Colour picker", "tool-picker", "K", "Left click = primary colour, right click = secondary."),
+            new ToolInfo("clone", "Clone stamp", "tool-stamp", "L", "Alt+click to pick the source, then paint."),
+            new ToolInfo("blur", "Blur brush", "droplet", "R", "Paint to blur."),
+            new ToolInfo("pixelate", "Pixelate brush", "tool-pixelate", "R", "Paint to pixelate (blocks line up across strokes)."),
+        };
+        public static ToolInfo Get(string id) { return All.FirstOrDefault(t => t.Id == id) ?? All[5]; }
+        public bool IsBrushLike { get { return Id == "brush" || Id == "eraser" || Id == "clone" || Id == "blur" || Id == "pixelate"; } }
+    }
+
+    public class ToolState
+    {
+        public string Tool = "brush";
+        public uint Primary = 0xFF000000, Secondary = 0xFFFFFFFF;
+        public BrushSettings Brush = new BrushSettings();
+        public double Tolerance = 30; public bool Contiguous = true, SampleImage;
+        public SelMode SelMode = SelMode.Replace;
+        public double ShapeWidth = 4; public Ops.ShapeStyle ShapeStyle = Ops.ShapeStyle.Outline; public bool Antialias = true;
+        public Ops.TextStyle Text = new Ops.TextStyle();
+        public int BlurStrength = 6, PixelBlock = 12;
+    }
+
+    public class CanvasHost : Grid
+    {
+        public readonly CanvasView View = new CanvasView();
+        readonly Canvas textLayer = new Canvas { IsHitTestVisible = true, ClipToBounds = true };
+        public readonly ToolState T;
+        public Document Doc { get { return View.Doc; } }
+        public event Action<uint, bool> ColorPicked;     // colour, secondary
+        public event Action<uint> ColorUsed;             // for recent colours
+        public event Action<Point?> Hover;               // image position under the mouse (null = left)
+        public event Action Committed;                   // something changed the picture (thumbnails, title)
+
+        // drag state
+        string drag; MouseButton button; Point start, cur; bool shift, ctrl, alt;
+        Stroke stroke; Ops.PencilStroke pencil; Ops.MoveOp move; List<Point> lasso;
+        Point? cloneSrc; Point? mouseImg; Point mouseDip;
+        bool spaceDown, panning; Point panFrom; double panX, panY;
+        TextBox textBox; Point textAt;
+
+        public CanvasHost(ToolState t)
+        {
+            T = t; Background = Brushes.Transparent; ClipToBounds = true; Focusable = true; FocusVisualStyle = null;
+            Children.Add(View); Children.Add(textLayer);
+            View.Overlay = DrawOverlay;
+            View.ViewChanged += PlaceTextBox;
+            MouseDown += Down; MouseMove += Moved; MouseUp += Up; MouseLeave += (s, e) => { mouseImg = null; if (Hover != null) Hover(null); View.InvalidateVisual(); };
+            MouseWheel += Wheel; LostMouseCapture += (s, e) => { if (drag != null && Mouse.LeftButton == MouseButtonState.Released && Mouse.RightButton == MouseButtonState.Released) Finish(); };
+            Stylus.SetIsPressAndHoldEnabled(this, false); Stylus.SetIsFlicksEnabled(this, false);
+            UpdateCursor();
+        }
+        public void SetDoc(Document d) { CommitText(); View.SetDoc(d); }
+
+        public void ToolChanged()
+        {
+            CommitText(); UpdateCursor(); View.InvalidateVisual();
+        }
+        public void UpdateCursor()
+        {
+            if (spaceDown || panning) { Cursor = Cursors.Hand; return; }
+            var ti = ToolInfo.Get(T.Tool);
+            Cursor = ti.IsBrushLike ? Cursors.None : T.Tool == "move" ? Cursors.SizeAll : T.Tool == "text" ? Cursors.IBeam : Cursors.Cross;
+        }
+        public bool Busy { get { return drag != null; } }
+
+        // ---- keyboard (the window forwards space)
+        public void SpaceDown(bool down) { if (spaceDown == down) return; spaceDown = down; if (!down && panning && drag == null) panning = false; UpdateCursor(); }
+
+        // ---- input
+        Point Img(MouseEventArgs e) { return View.ToImage(e.GetPosition(View)); }
+        double Pressure(MouseEventArgs e)
+        {
+            if (e.StylusDevice == null) return 1;
+            try
+            {
+                var pts = e.StylusDevice.GetStylusPoints(View);
+                if (pts.Count == 0 || !pts.Description.HasProperty(StylusPointProperties.NormalPressure)) return 1;
+                return pts[pts.Count - 1].PressureFactor;
+            }
+            catch { return 1; }
+        }
+        // all the pen points since the last event (smoother than one per mouse move)
+        List<KeyValuePair<Point, double>> Points(MouseEventArgs e)
+        {
+            var list = new List<KeyValuePair<Point, double>>();
+            if (e.StylusDevice != null)
+            {
+                try
+                {
+                    var pts = e.StylusDevice.GetStylusPoints(View); bool pr = pts.Description.HasProperty(StylusPointProperties.NormalPressure);
+                    foreach (var p in pts) list.Add(new KeyValuePair<Point, double>(View.ToImage(new Point(p.X, p.Y)), pr ? p.PressureFactor : 1));
+                }
+                catch { list.Clear(); }
+            }
+            if (list.Count == 0) list.Add(new KeyValuePair<Point, double>(Img(e), 1));
+            return list;
+        }
+
+        void Down(object sender, MouseButtonEventArgs e)
+        {
+            if (Doc == null) return;
+            Focus();
+            if (e.ChangedButton == MouseButton.Middle || (spaceDown && e.ChangedButton == MouseButton.Left))
+            {
+                panning = true; panFrom = e.GetPosition(this); panX = View.OffX; panY = View.OffY; drag = "pan"; button = e.ChangedButton; CaptureMouse(); UpdateCursor(); e.Handled = true; return;
+            }
+            if (e.ChangedButton != MouseButton.Left && e.ChangedButton != MouseButton.Right) return;
+            var pts = Points(e);
+            if (PointerDown(e.ChangedButton, pts[0].Key, pts[0].Value, Keyboard.Modifiers)) { CaptureMouse(); for (int i = 1; i < pts.Count; i++) PointerMove(pts[i].Key, pts[i].Value, Keyboard.Modifiers); }
+            e.Handled = true;
+        }
+        // a press on the canvas at an image position (the mouse, a pen, or a test). true = a drag started.
+        public bool PointerDown(MouseButton b, Point img, double pressure, ModifierKeys mods)
+        {
+            if (Doc == null || drag != null) return false;
+            shift = (mods & ModifierKeys.Shift) != 0; ctrl = (mods & ModifierKeys.Control) != 0; alt = (mods & ModifierKeys.Alt) != 0;
+            if (textBox != null && T.Tool == "text") { CommitText(); return false; }
+            button = b; start = cur = img;
+            uint color = button == MouseButton.Right ? T.Secondary : T.Primary;
+            var tool = T.Tool;
+            switch (tool)
+            {
+                case "brush": case "eraser": case "blur": case "pixelate": case "clone":
+                    {
+                        if (tool == "clone" && alt) { cloneSrc = start; View.InvalidateVisual(); return false; }
+                        if (tool == "clone" && cloneSrc == null) { Flash("Alt+click first to pick where to clone from."); return false; }
+                        var kind = tool == "brush" ? StrokeKind.Brush : tool == "eraser" ? StrokeKind.Eraser : tool == "blur" ? StrokeKind.Blur : tool == "pixelate" ? StrokeKind.Pixelate : StrokeKind.Clone;
+                        var bs = Clone(T.Brush); bs.Strength = kind == StrokeKind.Pixelate ? T.PixelBlock : T.BlurStrength;
+                        stroke = new Stroke(Doc, kind, bs, color);
+                        if (kind == StrokeKind.Clone) { stroke.CloneDx = (int)Math.Round(cloneSrc.Value.X - start.X); stroke.CloneDy = (int)Math.Round(cloneSrc.Value.Y - start.Y); }
+                        Doc.Touch(stroke.Begin(img, pressure)); drag = "stroke"; break;
+                    }
+                case "pencil":
+                    pencil = new Ops.PencilStroke(Doc, color); Doc.Touch(pencil.To(Ops.Fl(start.X), Ops.Fl(start.Y))); drag = "pencil"; break;
+                case "fill":
+                    if (Ops.Fill(Doc, Ops.Fl(start.X), Ops.Fl(start.Y), color, T.Tolerance, T.Contiguous, T.SampleImage) != null) { Used(color); Done(); }
+                    return false;
+                case "picker":
+                    {
+                        var c = Ops.Pick(Doc, Ops.Fl(start.X), Ops.Fl(start.Y), T.SampleImage);
+                        if (ColorPicked != null) ColorPicked(c, button == MouseButton.Right);
+                        drag = "pick"; break;
+                    }
+                case "wand":
+                    {
+                        var s = Ops.Wand(Doc, Ops.Fl(start.X), Ops.Fl(start.Y), T.Tolerance, T.Contiguous, T.SampleImage);
+                        if (s != null) Doc.SetSelection(Selection.Combine(Doc.Sel, s, ModeNow()), "Magic wand");
+                        return false;
+                    }
+                case "move":
+                    move = new Ops.MoveOp(Doc); drag = "move"; break;
+                case "text":
+                    StartText(start); return false;
+                case "lasso":
+                    lasso = new List<Point> { start }; drag = "lasso"; break;
+                default:
+                    drag = "shape"; break;
+            }
+            View.InvalidateVisual();
+            return true;
+        }
+        static BrushSettings Clone(BrushSettings b) { return new BrushSettings { Size = b.Size, Hardness = b.Hardness, Opacity = b.Opacity, Antialias = b.Antialias, PressureSize = b.PressureSize, PressureOpacity = b.PressureOpacity, Strength = b.Strength }; }
+        SelMode ModeNow() { if (ctrl && alt) return SelMode.Intersect; if (ctrl) return SelMode.Add; if (alt) return SelMode.Subtract; return T.SelMode; }
+
+        void Moved(object sender, MouseEventArgs e)
+        {
+            if (Doc == null) return;
+            mouseDip = e.GetPosition(View); mouseImg = View.ToImage(mouseDip);
+            if (Hover != null) Hover(mouseImg);
+            if (drag == "pan") { var p = e.GetPosition(this); View.PanTo(panX + (p.X - panFrom.X) * View.Scale, panY + (p.Y - panFrom.Y) * View.Scale); return; }
+            if (drag == null) { if (ToolInfo.Get(T.Tool).IsBrushLike) View.InvalidateVisual(); return; }
+            if (drag == "stroke") { foreach (var p in Points(e)) PointerMove(p.Key, p.Value, Keyboard.Modifiers); return; }
+            PointerMove(mouseImg.Value, 1, Keyboard.Modifiers);
+        }
+        public void PointerMove(Point img, double pressure, ModifierKeys mods)
+        {
+            if (Doc == null || drag == null || drag == "pan") return;
+            shift = (mods & ModifierKeys.Shift) != 0;
+            cur = img;
+            switch (drag)
+            {
+                case "stroke": Doc.Touch(stroke.MoveTo(img, pressure)); View.InvalidateVisual(); break;
+                case "pencil": Doc.Touch(pencil.To(Ops.Fl(cur.X), Ops.Fl(cur.Y))); break;
+                case "pick": { var c = Ops.Pick(Doc, Ops.Fl(cur.X), Ops.Fl(cur.Y), T.SampleImage); if (ColorPicked != null) ColorPicked(c, button == MouseButton.Right); break; }
+                case "move": Doc.Touch(move.To((int)Math.Round(cur.X - start.X), (int)Math.Round(cur.Y - start.Y))); View.InvalidateVisual(); break;
+                case "lasso": if ((cur - lasso[lasso.Count - 1]).Length * View.Zoom >= 2 || View.ViewW == 0) lasso.Add(cur); View.InvalidateVisual(); break;
+                default: View.InvalidateVisual(); break;
+            }
+        }
+        void Up(object sender, MouseButtonEventArgs e)
+        {
+            if (drag == null || e.ChangedButton != button) return;
+            Finish(); e.Handled = true;
+        }
+        public void PointerUp(MouseButton b) { if (drag != null && b == button) Finish(); }
+        public TextBox TextEditor { get { return textBox; } }        void Finish()
+        {
+            var d = drag; drag = null; if (IsMouseCaptured) ReleaseMouseCapture();
+            if (d == "pan") { panning = false; UpdateCursor(); return; }
+            uint color = button == MouseButton.Right ? T.Secondary : T.Primary;
+            switch (d)
+            {
+                case "stroke": { var en = stroke.End(Ops.StrokeName(stroke.Kind)); if (en != null && (stroke.Kind == StrokeKind.Brush)) Used(color); stroke = null; Done(); break; }
+                case "pencil": if (pencil.End() != null) Used(color); pencil = null; Done(); break;
+                case "move": move.End(); move = null; Doc.FireStructure(); Done(); break;
+                case "lasso":
+                    if (lasso.Count >= 3) Doc.SetSelection(Selection.Combine(Doc.Sel, Selection.Polygon(Doc.W, Doc.H, lasso), ModeNow()), "Lasso select");
+                    else if (ModeNow() == SelMode.Replace) Doc.SetSelection(null, "Deselect");
+                    lasso = null; break;
+                case "shape": CommitShape(color); break;
+            }
+            View.InvalidateVisual();
+        }
+        void Done() { if (Committed != null) Committed(); }
+        void Used(uint c) { if (ColorUsed != null) ColorUsed(c); }
+        void Flash(string msg) { var c = Controller.Current; if (c != null) c.Flash("circle-info", msg, 3); }
+
+        // the dragged box in whole pixels (Shift = square)
+        PxRect Box()
+        {
+            double x0 = start.X, y0 = start.Y, x1 = cur.X, y1 = cur.Y;
+            if (shift) { double s = Math.Max(Math.Abs(x1 - x0), Math.Abs(y1 - y0)); x1 = x0 + Math.Sign(x1 - x0 == 0 ? 1 : x1 - x0) * s; y1 = y0 + Math.Sign(y1 - y0 == 0 ? 1 : y1 - y0) * s; }
+            int l = (int)Math.Round(Math.Min(x0, x1)), t = (int)Math.Round(Math.Min(y0, y1)), r = (int)Math.Round(Math.Max(x0, x1)), b = (int)Math.Round(Math.Max(y0, y1));
+            return PxRect.LTRB(l, t, r, b);
+        }
+        Point LineEnd()
+        {
+            if (!shift) return cur;
+            var v = cur - start; double ang = Math.Round(Math.Atan2(v.Y, v.X) / (Math.PI / 4)) * (Math.PI / 4); double len = v.Length;
+            return new Point(start.X + Math.Cos(ang) * len, start.Y + Math.Sin(ang) * len);
+        }
+        static Point Center(Point p) { return new Point(Math.Floor(p.X) + 0.5, Math.Floor(p.Y) + 0.5); }
+        void CommitShape(uint color)
+        {
+            var tool = T.Tool; UndoEntry en = null;
+            uint other = button == MouseButton.Right ? T.Primary : T.Secondary;
+            if (tool == "rect-select" || tool == "ellipse-select")
+            {
+                var b = Box();
+                if (b.W < 1 || b.H < 1) { if (ModeNow() == SelMode.Replace) Doc.SetSelection(null, "Deselect"); return; }
+                var s = tool == "rect-select" ? Selection.Rect(Doc.W, Doc.H, b) : Selection.Ellipse(Doc.W, Doc.H, b);
+                Doc.SetSelection(Selection.Combine(Doc.Sel, s, ModeNow()), tool == "rect-select" ? "Rectangle select" : "Ellipse select");
+                return;
+            }
+            if (tool == "line" || tool == "arrow")
+            {
+                var a = Center(start); var b = Center(LineEnd()); if ((b - a).Length < 1 && tool == "arrow") return;
+                en = tool == "line" ? Ops.Line(Doc, a, b, T.ShapeWidth, color, T.Antialias) : Ops.Arrow(Doc, a, b, T.ShapeWidth, color, T.Antialias);
+            }
+            else if (tool == "rect" || tool == "ellipse")
+            {
+                var b = Box(); if (b.W < 1 || b.H < 1) return;
+                en = Ops.Shape(Doc, tool == "ellipse", b, T.ShapeStyle, T.ShapeWidth, color, other, T.Antialias);
+            }
+            if (en != null) { Used(color); Done(); }
+        }
+
+        void Wheel(object sender, MouseWheelEventArgs e)
+        {
+            if (Doc == null) return;
+            var m = Keyboard.Modifiers;
+            if ((m & ModifierKeys.Control) != 0)
+            {
+                double f = Math.Pow(1.0015, e.Delta);   // smooth: one notch = about 20%
+                View.ZoomAt(View.Zoom * f, e.GetPosition(View));
+            }
+            else if ((m & ModifierKeys.Shift) != 0) View.PanBy(e.Delta * 0.6, 0);
+            else View.PanBy(0, e.Delta * 0.6);
+            e.Handled = true;
+        }
+
+        // ---- the overlay: previews drawn over the canvas (in screen units)
+        static readonly Pen Ant1 = MakePen(Colors.Black, null), Ant2 = MakePen(Colors.White, new DashStyle(new double[] { 4, 4 }, 0));
+        static Pen MakePen(Color c, DashStyle d) { var p = new Pen(new SolidColorBrush(c), 1); if (d != null) p.DashStyle = d; p.Freeze(); return p; }
+        void DrawOverlay(DrawingContext dc)
+        {
+            if (Doc == null) return;
+            var tool = T.Tool;
+            if (drag == "shape" || drag == "lasso" || drag == "move")
+            {
+                if (tool == "rect-select" || tool == "ellipse-select" || (drag == "move" && Doc.Sel != null))
+                {
+                    var b = drag == "move" ? new PxRect(Doc.Sel.Bounds.X + move.Dx, Doc.Sel.Bounds.Y + move.Dy, Doc.Sel.Bounds.W, Doc.Sel.Bounds.H) : Box();
+                    var r = new Rect(View.ToDip(new Point(b.X, b.Y)), View.ToDip(new Point(b.Right, b.Bottom)));
+                    if (tool == "ellipse-select" && drag != "move") { var g = new EllipseGeometry(r); dc.DrawGeometry(null, Ant1, g); dc.DrawGeometry(null, Ant2, g); }
+                    else { r = new Rect(Math.Round(r.X) + 0.5, Math.Round(r.Y) + 0.5, Math.Round(r.Width), Math.Round(r.Height)); dc.DrawRectangle(null, Ant1, r); dc.DrawRectangle(null, Ant2, r); }
+                }
+                else if (drag == "lasso" && lasso != null && lasso.Count > 1)
+                {
+                    var g = new StreamGeometry(); using (var c = g.Open()) { c.BeginFigure(View.ToDip(lasso[0]), false, false); c.PolyLineTo(lasso.Skip(1).Select(View.ToDip).ToList(), true, false); }
+                    dc.DrawGeometry(null, Ant1, g); dc.DrawGeometry(null, Ant2, g);
+                }
+                else if (drag == "shape") DrawShapePreview(dc, tool);
+            }
+            if (tool == "clone" && cloneSrc.HasValue)
+            {
+                var p = View.ToDip(stroke != null ? new Point(cur.X + stroke.CloneDx, cur.Y + stroke.CloneDy) : cloneSrc.Value);
+                var pen = MakePen(Colors.White, null); dc.DrawEllipse(null, Ant1, p, 7, 7); dc.DrawEllipse(null, pen, p, 6, 6);
+                dc.DrawLine(Ant1, new Point(p.X - 11, p.Y), new Point(p.X + 11, p.Y)); dc.DrawLine(Ant1, new Point(p.X, p.Y - 11), new Point(p.X, p.Y + 11));
+            }
+            if (mouseImg.HasValue && ToolInfo.Get(tool).IsBrushLike && !spaceDown && drag != "pan")
+            {
+                double r = Math.Max(1.5, View.ImageToDip(T.Brush.Size / 2));
+                var c = View.ToDip(mouseImg.Value);
+                dc.DrawEllipse(null, Ant1, c, r + 0.5, r + 0.5); dc.DrawEllipse(null, MakePen(Colors.White, null), c, r - 0.5 < 0.5 ? 0.5 : r - 0.5, r - 0.5 < 0.5 ? 0.5 : r - 0.5);
+                if (r < 4) { dc.DrawLine(Ant1, new Point(c.X - 6, c.Y), new Point(c.X + 6, c.Y)); dc.DrawLine(Ant1, new Point(c.X, c.Y - 6), new Point(c.X, c.Y + 6)); }
+            }
+        }
+        void DrawShapePreview(DrawingContext dc, string tool)
+        {
+            uint color = button == MouseButton.Right ? T.Secondary : T.Primary, other = button == MouseButton.Right ? T.Primary : T.Secondary;
+            double w = Math.Max(1, View.ImageToDip(T.ShapeWidth));
+            if (tool == "line" || tool == "arrow")
+            {
+                var a = View.ToDip(Center(start)); var b = View.ToDip(Center(LineEnd()));
+                var pen = new Pen(Ops.Solid(color), w) { StartLineCap = PenLineCap.Round, EndLineCap = tool == "arrow" ? PenLineCap.Flat : PenLineCap.Round };
+                if (tool == "arrow")
+                {
+                    var g = Ops.ArrowHead(a, b, w); var v = b - a; double head = Math.Max(View.ImageToDip(10), w * 4);
+                    var end = b; if (v.Length > 0.5) { v.Normalize(); end = b - v * head * 0.8; }
+                    dc.DrawLine(pen, a, end); dc.DrawGeometry(Ops.Solid(color), null, Ops.ArrowHead(a, b, Math.Max(w, View.ImageToDip(10) / 4)));
+                }
+                else dc.DrawLine(pen, a, b);
+                return;
+            }
+            if (tool == "rect" || tool == "ellipse")
+            {
+                var bx = Box(); var outer = new Rect(View.ToDip(new Point(bx.X, bx.Y)), View.ToDip(new Point(bx.Right, bx.Bottom)));
+                var inner = outer; if (T.ShapeStyle != Ops.ShapeStyle.Fill && inner.Width > w && inner.Height > w) inner.Inflate(-w / 2, -w / 2);
+                Brush fb = T.ShapeStyle == Ops.ShapeStyle.Outline ? null : Ops.Solid(T.ShapeStyle == Ops.ShapeStyle.Fill ? color : other);
+                Pen pen = T.ShapeStyle == Ops.ShapeStyle.Fill ? null : new Pen(Ops.Solid(color), w);
+                var g = T.ShapeStyle == Ops.ShapeStyle.Fill ? outer : inner;
+                if (tool == "ellipse") dc.DrawEllipse(fb, pen, new Point(g.X + g.Width / 2, g.Y + g.Height / 2), g.Width / 2, g.Height / 2); else dc.DrawRectangle(fb, pen, g);
+            }
+        }
+
+        // ---- text: a live text box over the canvas until it's committed into the layer
+        public bool EditingText { get { return textBox != null; } }
+        void StartText(Point at)
+        {
+            textAt = new Point(Math.Round(at.X), Math.Round(at.Y));
+            textBox = new TextBox
+            {
+                AcceptsReturn = true, Background = Brushes.Transparent, BorderThickness = new Thickness(1), BorderBrush = Accent.Brush, Padding = new Thickness(0),
+                MinWidth = 24, CaretBrush = Accent.Brush, FocusVisualStyle = null
+            };
+            textBox.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Escape) { CancelText(); e.Handled = true; }
+                else if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0) { CommitText(); e.Handled = true; }
+            };
+            textLayer.Children.Add(textBox); StyleText(); PlaceTextBox();
+            Dispatcher.BeginInvoke(new Action(() => { if (textBox != null) { textBox.Focus(); Keyboard.Focus(textBox); } }), System.Windows.Threading.DispatcherPriority.Input);
+        }
+        // the font, size or colour changed in the tool bar: the open text box follows
+        public void StyleText()
+        {
+            if (textBox == null) return;
+            var st = T.Text;
+            textBox.FontFamily = new FontFamily(st.Font); textBox.FontSize = Math.Max(1, View.ImageToDip(st.Size));
+            textBox.FontWeight = st.Bold ? FontWeights.Bold : FontWeights.Normal; textBox.FontStyle = st.Italic ? FontStyles.Italic : FontStyles.Normal;
+            textBox.Foreground = Ops.Solid(T.Primary);
+            TextOptions.SetTextFormattingMode(textBox, TextFormattingMode.Ideal);
+        }
+        void PlaceTextBox()
+        {
+            if (textBox == null) return;
+            var p = View.ToDip(textAt);
+            Canvas.SetLeft(textBox, p.X - 3); Canvas.SetTop(textBox, p.Y - 1);   // the box's own padding (about 2 px) and border
+            textBox.FontSize = Math.Max(1, View.ImageToDip(T.Text.Size));
+        }
+        public void CommitText()
+        {
+            if (textBox == null) return;
+            var tb = textBox; textBox = null; textLayer.Children.Remove(tb);
+            var st = new Ops.TextStyle { Font = T.Text.Font, Size = T.Text.Size, Bold = T.Text.Bold, Italic = T.Text.Italic, Color = T.Primary, Antialias = T.Antialias };
+            if (Doc != null && Ops.Text(Doc, textAt, tb.Text, st) != null) { Used(T.Primary); Done(); }
+            Focus();
+        }
+        public void CancelText() { if (textBox == null) return; textLayer.Children.Remove(textBox); textBox = null; Focus(); }
+        public void ClearCloneSource() { cloneSrc = null; }
+        public Point? CloneSource { get { return cloneSrc; } set { cloneSrc = value; } }
+    }
+}

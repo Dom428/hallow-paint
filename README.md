@@ -1,0 +1,179 @@
+# Hallow Paint
+
+A better MS Paint for Windows 11 - Paint.NET-lite, gamer-friendly, part of the Hallow family. Layers, real brushes, selections,
+adjustments with a live preview, and big pictures (8K) that stay smooth. One small exe, no install of anything else (.NET
+Framework 4.8 and WPF ship with Windows), dark and light, the Hallow accent.
+
+![main window, dark](docs/main-dark.png)
+
+![main window, light](docs/main-light.png)
+
+## Features
+
+**Layers** - add, delete, duplicate, move up / down, merge down, flatten, hide / show, opacity, blend modes **normal, multiply,
+screen, overlay** (the W3C compositing formulas, straight alpha, exact to 1/255). Thumbnails, double-click for properties.
+
+**Tools** (left palette, Paint.NET-style keys)
+
+| Tool | Key | Notes |
+|---|---|---|
+| Rectangle / ellipse / lasso select | S (cycles) | Ctrl adds, Alt subtracts, Ctrl+Alt intersects; or pick a mode in the tool bar. Shift = square / circle |
+| Magic wand | W | tolerance, contiguous or global, sample the layer or the whole image |
+| Move selection | M | moves the selected pixels (the whole layer when nothing is selected); the selection moves with them |
+| Brush | B | size, hardness, opacity, smooth edges; **pen pressure** (WPF stylus points, only when the pen reports pressure) scales the size. Coverage is the max of the dabs, so a 50% brush stays 50% where a stroke crosses itself |
+| Pencil | P | 1 px, exactly the colour, no smoothing (Bresenham) |
+| Eraser | E | to transparent, soft or hard |
+| Fill | F | tolerance (largest channel difference), contiguous or global, layer or image |
+| Line / arrow | O (cycles) | width, smooth edges, Shift snaps to 45 degrees |
+| Rectangle / ellipse | U (cycles) | outline, fill, or fill + outline (outline = primary, fill = secondary); the outline sits inside the dragged box |
+| Text | T | font, size, bold / italic, colour - **stays editable** (change any of them while typing) until committed with Ctrl+Enter, a click elsewhere or another tool; Esc cancels |
+| Colour picker | K | left = primary, right = secondary; layer or image |
+| Clone stamp | L | Alt+click sets the source; the offset is kept for the stroke |
+| Blur / pixelate brush | R (cycles) | strength / block size; pixelate blocks sit on a fixed grid so strokes line up |
+
+Left button paints with the primary colour, right button with the secondary. Every tool respects the selection.
+
+**Adjustments** (live preview, computed off the UI thread from a frozen copy; OK = one undo step, Cancel restores every pixel):
+brightness / contrast, hue / saturation / lightness, levels (input black / white, gamma, output range, with a histogram), curves
+(monotone cubic - drag, click to add, right-click to remove points), invert, black and white (Rec. 601), sharpen (unsharp mask),
+Gaussian blur (separable, premultiplied - no dark fringes next to transparency). They work on the active layer, inside the selection.
+
+**Image** - resize (bicubic Catmull-Rom with a widened filter when shrinking, so nothing aliases; bilinear; nearest for pixel art;
+keep aspect; by % or pixels), canvas size with a 3 x 3 anchor, rotate 90 / 180, flip, crop to selection (non-rectangular
+selections leave the outside transparent).
+
+**View** - Ctrl+wheel zooms at the pointer (3% to 6400%), Ctrl+0 fit, Ctrl+1 actual pixels (100% = one image pixel per *screen*
+pixel, also at 150% display scaling), pixel grid at 800% and up, rulers (Ctrl+Alt+R), pan with space-drag, the middle button,
+the wheel / Shift+wheel.
+
+**Undo / redo** - unlimited steps, capped only by memory (Settings > Undo: automatic = a quarter of RAM, 512 MB to 4 GB; past it
+the oldest steps go first). Brush strokes keep only the 64 x 64 tiles they touched (a small stroke on 4 MP keeps ~16 KB).
+
+**Colours** - primary / secondary (click for a hue / saturation / value picker with alpha), 24-colour palette, recent colours,
+hex input (#RGB, #RRGGBB, #AARRGGBB), X swaps, D resets.
+
+**Files** - open PNG, JPEG, BMP, GIF, TIFF, ICO, .hpaint; save PNG, JPEG (quality in Settings), BMP, GIF, TIFF, **ICO**
+(16, 24, 32, 48, 64, 128, 256 px - PNG inside each size, the picture fitted into a square) and **.hpaint** (layers). Saves go to a
+temp file next to the target and are swapped in, so a failed save never leaves half a file. Recent files, drag and drop (on the
+canvas = open, on the Layers list = add as layers), several pictures open at once (one window each, one process).
+
+**Clipboard** - Ctrl+V pastes as a new layer (selected, Move tool ready; offers to grow the canvas if it's bigger), Ctrl+Alt+V
+pastes into a new picture, Ctrl+C / Ctrl+X the selection of the layer, Ctrl+Shift+C copy merged. PNG on the clipboard keeps
+transparency; a copied image file also pastes.
+
+## The .hpaint format
+
+A zip: `hpaint.json` (`format`, `version` 1, `app`, `width`, `height`, `active`, `layers`: `name`, `file`, `opacity` 0-255,
+`blend` normal | multiply | screen | overlay, `visible`), `layers/<n>.png` (straight-alpha PNG per layer, bottom first) and
+`preview.png` (flattened, at most 256 px). Opening checks sizes, layer counts and entry sizes before allocating anything.
+
+## Command line and the Hallow family
+
+```
+HallowPaint.exe                      a new window (or, if Hallow Paint is running, a new window in it)
+HallowPaint.exe <picture> [...]      opens the pictures (handed to the running copy if there is one)
+HallowPaint.exe --edit <picture>     the same - the form Hallow Capture uses for "Edit in Hallow Paint"
+HallowPaint.exe --cmd <line>         sends one line to the running copy and prints the reply (0 ok, 1 error, 2 not running)
+HallowPaint.exe --snap <folder>      developer screenshots (dark + light), nothing is opened or saved
+```
+
+Family pipe `\\.\pipe\HallowFamily.Paint.<user>` (this Windows user only, never over the network), one line in, one line out:
+
+| Line | Reply |
+|---|---|
+| `ping` | `ok {"app":"Paint","version":"1.0","look":"dark"}` |
+| `status` | `ok` + the same JSON as status.json |
+| `open <file>` / `edit <file>` | opens the picture (paths only come *in*, never go out) |
+| `new` | a new blank window |
+| `menu` / `invoke <id>` | Hub's menu: `new`, `paste-new`, `open`, `settings` |
+| `quit` | unsaved pictures are kept in `recovery\` and reopened next start, then it exits |
+
+`%APPDATA%\HallowPaint\status.json` - counts and states only, never a file name, folder or path: `app`, `version`, `updated`,
+`running`, `windows`, `images`, `layers`, `unsaved`, `selections`, `undoSteps`, `largestMegapixels`, `look`, `lastCrash`.
+
+Look: `%APPDATA%\Hallow\theme.json` (`mode` dark / light / system, `accent`), polled every 3 s; Paint's own Settings > Look wins.
+Paint's own accent is amber `#FFB45E`. Crash reports: `%APPDATA%\HallowPaint\crashes\` (newest 20, paths and picture file names
+scrubbed, never sent anywhere). Updates: GitHub releases of `Dom428/hallow-paint` (checked at most daily, asks first, checks the
+zip's SHA-256, runs its Install.ps1).
+
+### What the other Hallow apps need
+
+- **Hallow Capture** - add an "Edit in Hallow Paint" action to the editor / history: save the capture as a PNG (Capture's own
+  folder or a temp file), then start `%LOCALAPPDATA%\Programs\Hallow Paint\HallowPaint.exe --edit "<png>"` (ProcessStartInfo,
+  UseShellExecute = false). If Paint is already running, the new process hands the file over the pipe and exits by itself.
+  Show the action only when that exe exists (or ping the pipe). Nothing else is required; no file names ever travel over the
+  pipe *out* of Paint.
+- **Hallow Hub** - a tile for `Paint`: read `status.json` / `ping`, the `menu` / `invoke` items above, and `--cmd quit` /
+  `quit` like the other apps. Icon: `src/hallow.ico` (amber palette).
+- **Hallow Setup** - catalogue entry: repo `Dom428/hallow-paint`, release asset `HallowPaint-<version>.zip` containing the
+  `package\` folder (INSTALL.bat, Install.ps1, Uninstall.ps1, README.txt, HallowPaint.exe, HallowPaint.exe.config,
+  FontAwesome-LICENSE.txt), installs per user to `%LOCALAPPDATA%\Programs\Hallow Paint`, Apps entry `HallowPaint`, process
+  name `HallowPaint`. Before replacing the exe: `HallowPaint.exe --cmd quit` (unsaved pictures survive).
+
+## Open images with Hallow Paint
+
+Hallow Paint never changes file associations or writes the registry. To make it the app for pictures: right-click a picture >
+Open with > Choose another app > Hallow Paint (or "Choose an app on your PC" and pick `HallowPaint.exe`), tick "Always" - or
+Windows Settings > Apps > Default apps (Settings > General has a button that opens that page). The installer only adds the
+Settings > Apps uninstall entry and the shortcuts, like the other Hallow apps.
+
+## Keyboard shortcuts
+
+F1 in the app lists them all. Highlights: tool keys above, `[` / `]` brush size, X swap colours, D black / white,
+Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z), Ctrl+A / Ctrl+D / Ctrl+I select all / deselect / invert, Delete erases the selection,
+Backspace fills it, Ctrl+Shift+X crop, Ctrl+R resize, Ctrl+Shift+R canvas size, Ctrl+H / Ctrl+G / Ctrl+J rotate,
+Ctrl+Shift+N / Ctrl+Shift+D new / duplicate layer, Ctrl+M merge down, Ctrl+] / Ctrl+[ layer up / down, Ctrl+L levels,
+Ctrl+Shift+M curves, Ctrl+Shift+U hue / saturation, Ctrl+Shift+I invert, Ctrl+Shift+G black and white, F4 layer properties.
+
+## Performance (measured by the tests, 8K = 7680 x 4320, 2 layers, 24-thread desktop)
+
+- Only the visible part is drawn: a bitmap the size of the view (device pixels) is filled from the composite; brush strokes
+  recomposite and redraw only their dirty rectangle.
+- Full redraw of a 1600 x 900 view: 3.9 ms at fit, 1.0 ms at 100%, 1.1 ms at 1600% with the grid. Full composite: 10 ms.
+- Brush stroke per mouse move (dabs + recomposite + view update, CPU side): 40 px brush median 0.1 ms / p95 0.2 ms;
+  300 px brush median 0.8 ms / p95 1.1 ms. Ending a long stroke (undo tiles) 3-9 ms; undoing it 19 ms.
+- Fill of all 33 MP: ~370 ms; magic wand ~530 ms; Gaussian blur r8 ~330 ms; bicubic resize to 4K ~50 ms. Working set ~1.8 GB
+  for the test process holding the 8K picture, its undo and a few copies.
+- These are CPU timings; WPF then presents the updated part of the bitmap on its own render thread.
+
+## Honest limits (vs Paint.NET / Photoshop)
+
+- 8-bit per channel, sRGB only, no colour management (ICC profiles are ignored on open), no CMYK, no 16/32-bit or HDR.
+- Four blend modes; no layer masks, adjustment layers, groups, layer styles, smart objects, or non-destructive effects.
+- Selections are hard-edged (no feathering / anti-aliased selection edges, no "refine edge"), no transform / rotate /
+  scale of a selection (only move), no free transform, no paths / pen tool, no gradients, no patterns, no recolor tool.
+- Brushes are round only (no textures, tilt, spacing / scatter settings); pressure scales size (opacity optional in settings
+  file only). Shapes and text are rasterised when committed (no editable vector layers once committed).
+- Adjustments: the ones listed; no plugins, no effects gallery (noise, distort, artistic), curves are one RGB curve (no
+  per-channel), levels has no per-channel / auto.
+- Files: first frame only of animated GIF / multi-page TIFF; GIF save is a single 256-colour frame; no PSD / WebP / AVIF / HEIC
+  (only the five WIC codecs listed are used); no printing; metadata (EXIF) is not kept on save.
+- Fill / magic wand on a whole 8K image takes ~0.4-0.5 s (single-threaded flood); global "contiguous off" is a full scan.
+- One picture per window (no tabs), no history panel, no macros, no plugin API.
+
+## Build and test
+
+```powershell
+.\build.ps1           # HallowPaint.exe (+ .exe.config) with Windows' own C# compiler; also copied into package\
+.\build.ps1 -Tests    # + tests\PaintTests.exe
+tests\PaintTests.exe  # 230 checks; --quick skips the 8K performance section
+.\HallowPaint.exe --snap snaps   # 72 screenshots (dark + light)
+.\tools\gen-icons.ps1  # src\Icons.g.cs from the sibling apps' Font Awesome data + hand-drawn tool shapes
+.\tools\make-icon.ps1  # src\hallow.ico
+```
+
+Tests: every tool on generated canvases with exact pixel checks (and again through the canvas's own pointer path), blend math
+against the W3C formulas, compositing, undo / redo incl. the memory cap and dirty tracking, fill tolerance, magic wand,
+selections, adjustments incl. the live preview, resize quality against exact references (PSNR) and anti-aliasing, file round
+trips (PNG exact, BMP / TIFF exact, JPEG PSNR, GIF, .hpaint incl. broken / hostile files, ICO sizes read back by Windows),
+the clipboard (a fake), 8K performance, the pipe / status.json (no names or paths), recovery, crash report scrubbing, the DPI
+manifest. They never touch the real clipboard, never write outside `%TEMP%\HallowPaintTest<pid>` (HALLOW_PAINT_TESTDIR - the
+app refuses other paths in that mode), never write the registry, never show a window, and delete their folder file by file.
+
+## Privacy
+
+Everything stays on this PC. The only network use is the update check (GitHub), which asks before installing. Other Hallow apps
+see counts only.
+
+Icons: Font Awesome Free by Fonticons, Inc. (CC BY 4.0) - see FontAwesome-LICENSE.txt. Per-monitor DPI v2 manifest (like Hallow
+Capture 1.1).

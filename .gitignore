@@ -1,0 +1,8 @@
+# build output
+HallowPaint.exe
+HallowPaint.exe.config
+tests/PaintTests.exe
+tests/PaintTests.exe.config
+snaps/
+package/HallowPaint.exe
+package/HallowPaint.exe.config
