@@ -2,7 +2,7 @@
 // "HallowPaint.exe --cmd <line>" for scripts, and status.json for apps that only read. Only this Windows user can open the pipe,
 // never over the network. Nothing private goes OUT over it: counts and states only - never a file name, folder or path.
 // A picture path can come IN ("open <file>", used when a second HallowPaint.exe hands its pictures to the running one).
-//   ping                                  -> ok {"app":"Paint","version":"1.0","look":"dark"}
+//   ping                                  -> ok {"app":"Paint","version":"1.1","look":"dark"}
 //   status                                -> ok <the same JSON as status.json>
 //   open <file> / edit <file>             -> ok (opens the picture; Hallow Capture's "Edit in Hallow Paint")
 //   new                                   -> ok (a new blank window)

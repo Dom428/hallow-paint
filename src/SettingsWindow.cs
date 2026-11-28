@@ -25,7 +25,7 @@ namespace HallowPaint
         {
             Ui.Prepare(this);
             var dp = new DockPanel();
-            var left = new Border { Width = 190, Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 1, 0), Child = nav };
+            var left = new Border { Width = 190, Background = Ui.Res("Bg"), Child = nav };
             DockPanel.SetDock(left, Dock.Left); dp.Children.Add(left);
             dp.Children.Add(new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(22, 18, 22, 18) });
             Content = dp;
@@ -50,7 +50,7 @@ namespace HallowPaint
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 6) };
             foreach (var o in new[] { new[] { "follow", "Follow Hallow" }, new[] { "dark", "Dark" }, new[] { "light", "Light" } })
             {
-                var v = o[0]; var t = new ToggleButton { Content = o[1], Style = Ui.St("Chip"), IsChecked = S.Look == v, Margin = new Thickness(0, 0, 8, 0) };
+                var v = o[0]; var t = new ToggleButton { Content = o[1], Style = Ui.St("Pill"), IsChecked = S.Look == v, Margin = new Thickness(0, 0, 6, 0) };
                 t.Click += (s, e) => { S.Look = v; S.Save(); c.ApplyLook(true); Go("general"); };
                 row.Children.Add(t);
             }

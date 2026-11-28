@@ -35,7 +35,7 @@ namespace HallowPaint
         {
             OkButton = Ui.AccentBtn(ok, () => { if (onOk == null || onOk()) { if (IsVisible) DialogResult = true; } });
             OkButton.IsDefault = true; OkButton.MinWidth = 88;
-            var cancel = Ui.Btn("Cancel", null, () => { if (IsVisible) DialogResult = false; }); cancel.Margin = new Thickness(8, 0, 0, 0); cancel.MinWidth = 88;
+            var cancel = Ui.GhostBtn("Cancel", null, () => { if (IsVisible) DialogResult = false; }); cancel.Margin = new Thickness(8, 0, 0, 0); cancel.MinWidth = 88;
             Buttons.Children.Add(OkButton); Buttons.Children.Add(cancel);
         }
         public static TextBox NumField(double v) { return new TextBox { Style = Ui.St("Field"), Text = v.ToString(CultureInfo.CurrentCulture), Width = 96 }; }
@@ -229,7 +229,7 @@ namespace HallowPaint
                 case AdjustKind.GaussianBlur:
                     Add("Radius", 0, 100, 4, v => P.Radius = v); P.Radius = 4; break;
             }
-            var reset = Ui.Btn("Reset", "Back to no change", () => { foreach (var a in resets) a(); Changed(); }); reset.Margin = new Thickness(0, 0, 8, 0);
+            var reset = Ui.GhostBtn("Reset", "Back to no change", () => { foreach (var a in resets) a(); Changed(); }); reset.Margin = new Thickness(0, 0, 8, 0);
             Buttons.Children.Add(reset);
             AddOkCancel("OK", () => { soon.Stop(); Preview.Commit(P); committed = true; return true; });
             Closed += (s, e) => { soon.Stop(); if (!committed) Preview.Cancel(); };
@@ -267,7 +267,7 @@ namespace HallowPaint
             }
             g.Freeze();
             var p = new Path { Data = g, Fill = Ui.Res("Muted"), Opacity = 0.75 };
-            return new Border { Background = Ui.Res("Bg"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 8), Child = new Canvas { Width = w - 10, Height = h, Children = { p }, ClipToBounds = true } };
+            return new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(8), Padding = new Thickness(5), Margin = new Thickness(0, 0, 0, 8), Child = new Canvas { Width = w - 10, Height = h, Children = { p }, ClipToBounds = true } };
         }
         public static void Show(MainWindow w, AdjustKind k)
         {
@@ -283,7 +283,7 @@ namespace HallowPaint
         public CurveEditor(List<int[]> points, double sz, Action onChange)
         {
             pts = points; size = sz - 10; changed = onChange;
-            Background = Ui.Res("Bg"); BorderBrush = Ui.Res("Line"); BorderThickness = new Thickness(1); CornerRadius = new CornerRadius(6); Padding = new Thickness(9); Margin = new Thickness(0, 0, 0, 8);
+            Background = Ui.Res("Panel"); BorderThickness = new Thickness(1); BorderBrush = Brushes.Transparent; CornerRadius = new CornerRadius(8); Padding = new Thickness(9); Margin = new Thickness(0, 0, 0, 8);
             canvas = new Canvas { Width = size - 10, Height = size * 0.72, Background = Brushes.Transparent, ClipToBounds = false, Cursor = Cursors.Cross };
             Child = canvas;
             canvas.MouseLeftButtonDown += (s, e) =>

@@ -4,6 +4,9 @@ A better MS Paint for Windows 11 - Paint.NET-lite, gamer-friendly, part of the H
 adjustments with a live preview, and big pictures (8K) that stay smooth. One small exe, no install of anything else (.NET
 Framework 4.8 and WPF ship with Windows), dark and light, the Hallow accent.
 
+**New in 1.1:** a cleaner, calmer look matching Hallow Hub - borderless panels, quiet tool buttons (the accent only on the picked
+tool), quiet toggles, calmer menus and dialogs, slim scroll bars and a zoom menu in place of the row of zoom buttons.
+
 ![main window, dark](docs/main-dark.png)
 
 ![main window, light](docs/main-light.png)
@@ -81,7 +84,7 @@ Family pipe `\\.\pipe\HallowFamily.Paint.<user>` (this Windows user only, never 
 
 | Line | Reply |
 |---|---|
-| `ping` | `ok {"app":"Paint","version":"1.0","look":"dark"}` |
+| `ping` | `ok {"app":"Paint","version":"1.1","look":"dark"}` |
 | `status` | `ok` + the same JSON as status.json |
 | `open <file>` / `edit <file>` | opens the picture (paths only come *in*, never go out) |
 | `new` | a new blank window |

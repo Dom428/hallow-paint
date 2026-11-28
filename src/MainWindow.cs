@@ -73,14 +73,16 @@ namespace HallowPaint
             Ui.Prepare(this);
             var old = Host.Parent as Panel; if (old != null) old.Children.Remove(Host);
             Host.View.BackColor = Look.IsLight ? 0xFFE2DDEA : 0xFF110E16;
+            // v1.1: borderless panels - the options bar, tool palette, colours and layers are cards on the window's background
             var root = new DockPanel { LastChildFill = true };
             root.Children.Add(Docked(MenuBar(), System.Windows.Controls.Dock.Top));
-            root.Children.Add(Docked(new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 1, 0, 1), Padding = new Thickness(10, 5, 10, 5), MinHeight = 44, Child = new ScrollViewer { Content = options, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled } }, System.Windows.Controls.Dock.Top));
+            root.Children.Add(Docked(new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Margin = new Thickness(8, 0, 8, 8), Padding = new Thickness(14, 6, 14, 6), MinHeight = 44, Child = new ScrollViewer { Content = options, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled } }, System.Windows.Controls.Dock.Top));
             root.Children.Add(Docked(StatusBar(), System.Windows.Controls.Dock.Bottom));
             root.Children.Add(Docked(ToolPalette(), System.Windows.Controls.Dock.Left));
             root.Children.Add(Docked(SidePanel(), System.Windows.Controls.Dock.Right));
-            // canvas + rulers
-            var g = new Grid();
+            // canvas + rulers (rounded like the cards around it)
+            var g = new Grid { Margin = new Thickness(8, 0, 8, 8) };
+            g.SizeChanged += (s, e) => g.Clip = new RectangleGeometry(new Rect(0, 0, g.ActualWidth, g.ActualHeight), 10, 10);
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition());
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); g.RowDefinitions.Add(new RowDefinition());
             rulerH = new Ruler(Host.View, true); rulerV = new Ruler(Host.View, false); rulerCorner = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 1, 1) };
@@ -97,7 +99,7 @@ namespace HallowPaint
         // ---- menus (flat buttons that open a menu, like the other Hallow apps)
         UIElement MenuBar()
         {
-            var bar = new DockPanel { Margin = new Thickness(6, 4, 8, 4), LastChildFill = false };
+            var bar = new DockPanel { Margin = new Thickness(8, 6, 10, 6), LastChildFill = false };
             var logo = new Image { Source = Program.AppIcon(), Width = 20, Height = 20, Margin = new Thickness(6, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
             bar.Children.Add(logo);
             foreach (var m in new[] { "File", "Edit", "View", "Image", "Layers", "Adjustments", "Help" })
@@ -106,25 +108,28 @@ namespace HallowPaint
                 b.Click += (s, e) => { var cm = Menu(name); cm.PlacementTarget = b; cm.Placement = PlacementMode.Bottom; cm.IsOpen = true; };
                 bar.Children.Add(b);
             }
+            // v1.1: three quiet icon buttons and the zoom (its menu has zoom in / out, fit, actual pixels and the presets)
             var right = new StackPanel { Orientation = Orientation.Horizontal }; DockPanel.SetDock(right, System.Windows.Controls.Dock.Right);
             right.Children.Add(Ui.IconBtn("rotate-left", "Undo (Ctrl+Z)", () => Undo()));
             right.Children.Add(Ui.IconBtn("arrow-rotate-right", "Redo (Ctrl+Y)", () => Redo()));
-            right.Children.Add(new Border { Width = 1, Background = Ui.Res("Line"), Margin = new Thickness(8, 6, 8, 6) });
-            right.Children.Add(Ui.IconBtn("magnifying-glass-minus", "Zoom out (Ctrl+-)", () => Host.View.ZoomStep(-1)));
-            zoomText = new TextBlock { Width = 52, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Res("Text") };
-            var zb = new Button { Content = zoomText, Style = Ui.St("Flat"), ToolTip = "Zoom presets", Padding = new Thickness(2, 5, 2, 5) };
+            zoomText = new TextBlock { MinWidth = 40, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            var zoomRow = new StackPanel { Orientation = Orientation.Horizontal };
+            zoomRow.Children.Add(zoomText);
+            zoomRow.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L4,4 L8,0"), Stroke = Ui.Res("Muted"), StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 1, 0, 0) });
+            var zb = new Button { Content = zoomRow, Style = Ui.St("Flat"), ToolTip = "Zoom", Padding = new Thickness(9, 6, 9, 6), Margin = new Thickness(4, 0, 4, 0) };
+            zoomText.SetBinding(TextBlock.ForegroundProperty, new Binding("Foreground") { Source = zb });
             zb.Click += (s, e) =>
             {
                 var cm = new ContextMenu();
+                cm.Items.Add(Item("Zoom in", "Ctrl+=", "magnifying-glass-plus", () => Host.View.ZoomStep(1)));
+                cm.Items.Add(Item("Zoom out", "Ctrl+-", "magnifying-glass-minus", () => Host.View.ZoomStep(-1)));
+                cm.Items.Add(Item("Fit in window", "Ctrl+0", "expand", () => Host.View.Fit(true)));
+                cm.Items.Add(Item("Actual pixels", "Ctrl+1", "image", () => Host.View.ActualSize()));
+                cm.Items.Add(new Separator());
                 foreach (var z in new[] { 12.5, 25, 50, 100, 200, 400, 800, 1600, 3200 }) { var zz = z; cm.Items.Add(Item(zz + "%", null, null, () => Host.View.ZoomAt(zz / 100, Center()))); }
-                cm.Items.Add(new Separator()); cm.Items.Add(Item("Fit in window", "Ctrl+0", "expand", () => Host.View.Fit(true)));
                 cm.PlacementTarget = zb; cm.Placement = PlacementMode.Bottom; cm.IsOpen = true;
             };
             right.Children.Add(zb);
-            right.Children.Add(Ui.IconBtn("magnifying-glass-plus", "Zoom in (Ctrl+=)", () => Host.View.ZoomStep(1)));
-            right.Children.Add(Ui.IconBtn("expand", "Fit in window (Ctrl+0)", () => Host.View.Fit(true)));
-            var one = new Button { Content = "1:1", Style = Ui.St("Flat"), ToolTip = "Actual pixels (Ctrl+1)", Padding = new Thickness(8, 5, 8, 5) }; one.Click += (s, e) => Host.View.ActualSize(); right.Children.Add(one);
-            right.Children.Add(new Border { Width = 1, Background = Ui.Res("Line"), Margin = new Thickness(8, 6, 8, 6) });
             right.Children.Add(Ui.IconBtn("gear", "Settings", () => C.OpenSettings(this)));
             bar.Children.Add(right);
             return new Border { Background = Ui.Res("Bg"), Child = bar };
@@ -239,7 +244,7 @@ namespace HallowPaint
         // ---- tool palette (two columns)
         UIElement ToolPalette()
         {
-            var wp = new WrapPanel { Width = 86, Margin = new Thickness(4, 6, 2, 6) };
+            var wp = new WrapPanel { Width = 84, Margin = new Thickness(4, 6, 4, 6) };
             toolButtons.Clear();
             string[] groups = { "rect-select ellipse-select lasso wand move", "brush pencil eraser fill", "line arrow rect ellipse text", "picker clone blur pixelate" };
             foreach (var grp in groups)
@@ -252,10 +257,10 @@ namespace HallowPaint
                     tb.Content = icon; var tid = id; tb.Click += (s, e) => SelectTool(tid);
                     toolButtons[id] = tb; wp.Children.Add(tb);
                 }
-                wp.Children.Add(new Border { Width = 80, Height = 1, Background = Ui.Res("Line"), Margin = new Thickness(2, 5, 2, 5) });
+                wp.Children.Add(new Border { Width = 80, Height = 10 });   // groups are set apart by space, not lines
             }
             wp.Children.RemoveAt(wp.Children.Count - 1);
-            return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 1, 0), Child = new ScrollViewer { Content = wp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
+            return new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Margin = new Thickness(8, 0, 0, 8), Child = new ScrollViewer { Content = wp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
         }
         public void SelectTool(string id)
         {
@@ -342,7 +347,7 @@ namespace HallowPaint
         static TextBlock Hint(string s) { var t = Ui.Muted(s); t.Margin = new Thickness(4, 0, 0, 0); return t; }
         UIElement Toggle(string text, bool on, Action<bool> changed, string tip)
         {
-            var t = new ToggleButton { Content = text, Style = Ui.St("Chip"), IsChecked = on, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(10, 4, 10, 4), Focusable = false, ToolTip = tip };
+            var t = new ToggleButton { Content = text, Style = Ui.St("Pill"), IsChecked = on, Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(10, 4, 10, 4), Focusable = false, ToolTip = tip };
             t.Click += (s, e) => changed(t.IsChecked == true); return t;
         }
         UIElement Combo(string label, string[] items, int sel, Action<int> changed)
@@ -400,7 +405,7 @@ namespace HallowPaint
             col.Children.Add(new TextBlock { Text = "Recent", FontSize = 10.5, Foreground = Ui.Res("Muted"), Margin = new Thickness(0, 6, 0, 2) });
             recentPanel = new WrapPanel { Margin = new Thickness(-1, 0, 0, 0), MinHeight = 20 };
             col.Children.Add(recentPanel);
-            var colCard = new Border { Padding = new Thickness(14, 12, 14, 12), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 0, 1), Child = col };
+            var colCard = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = col };
             DockPanel.SetDock(colCard, System.Windows.Controls.Dock.Top); side.Children.Add(colCard);
 
             // layers
@@ -443,11 +448,11 @@ namespace HallowPaint
             layerBlend.SelectionChanged += (s, e) => { if (refreshing || Doc == null || layerBlend.SelectedIndex < 0) return; var l = Doc.ActiveLayer; Adjust.SetLayerProps(Doc, l, l.Name, l.Opacity, (BlendMode)layerBlend.SelectedIndex, l.Visible, "Blend mode"); };
             DockPanel.SetDock(props, System.Windows.Controls.Dock.Bottom); lay.Children.Add(props);
             var sv = new ScrollViewer { Content = layerList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            var listBorder = new Border { Background = Ui.Res("Bg"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(3), Child = sv, AllowDrop = true };
+            var listBorder = new Border { Background = Brushes.Transparent, Margin = new Thickness(-6, 0, -6, 0), Child = sv, AllowDrop = true };
             listBorder.Drop += (s, e) => { DropAsLayers(e); e.Handled = true; };
             lay.Children.Add(listBorder);
-            side.Children.Add(lay);
-            return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1, 0, 0, 0), Child = side };
+            side.Children.Add(new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Child = lay });
+            return new Border { Margin = new Thickness(0, 0, 8, 8), Child = side };
         }
         void CommitOpacity(ref Layer opLayer, ref int opStart)
         {
@@ -532,7 +537,9 @@ namespace HallowPaint
             names.Children.Add(new TextBlock { Text = info, Foreground = Ui.Res("Muted"), FontSize = 11 });
             Grid.SetColumn(thumbBorder, 1); Grid.SetColumn(names, 2);
             g.Children.Add(eye); g.Children.Add(thumbBorder); g.Children.Add(names);
-            var row = new Border { Child = g, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 1, 0, 1), Background = active ? Ui.Res("SelBg") : Brushes.Transparent, BorderBrush = active ? Ui.Res("SelLine") : Brushes.Transparent, BorderThickness = new Thickness(1), Cursor = Cursors.Hand, ToolTip = "Double-click for properties" };
+            // v1.1: no outlines - the picked layer is tinted, the others light up under the mouse
+            var row = new Border { Child = g, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 1, 0, 1), Padding = new Thickness(2, 0, 4, 0), Background = active ? Ui.Res("SelBg") : Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Double-click for properties" };
+            if (!active) { row.MouseEnter += (s, e) => row.Background = Ui.Res("HoverBg"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent; }
             row.MouseLeftButtonDown += (s, e) =>
             {
                 if (e.ClickCount == 2) { RenameLayer(l); return; }
@@ -568,13 +575,13 @@ namespace HallowPaint
         // ---- status bar
         UIElement StatusBar()
         {
-            var dp = new DockPanel { Margin = new Thickness(12, 4, 12, 5), LastChildFill = true };
-            Func<string, TextBlock> cell = tip => new TextBlock { Foreground = Ui.Res("Muted"), FontSize = 11.5, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = tip };
+            var dp = new DockPanel { Margin = new Thickness(16, 0, 16, 6), LastChildFill = true };
+            Func<string, TextBlock> cell = tip => new TextBlock { Foreground = Ui.Res("Muted"), FontSize = 11, Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = tip };
             stMem = cell("Undo steps and the memory they use"); stZoom = cell("Zoom"); stSize = cell("Picture size"); stSel = cell("Selection size"); stPos = cell("Pointer position (pixels)");
             foreach (var t in new[] { stMem, stZoom, stSize, stSel, stPos }) { DockPanel.SetDock(t, System.Windows.Controls.Dock.Right); dp.Children.Add(t); }
-            stTool = new TextBlock { Foreground = Ui.Res("Muted"), FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            stTool = new TextBlock { Foreground = Ui.Res("Muted"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
             dp.Children.Add(stTool);
-            return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 1, 0, 0), Child = dp };
+            return new Border { Background = Ui.Res("Bg"), Child = dp };   // a slim status line, no border
         }
         public void RefreshStatus()
         {
