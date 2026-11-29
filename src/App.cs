@@ -18,14 +18,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Paint")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A better MS Paint: layers, brushes, selections, adjustments, big pictures that stay smooth")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 
 namespace HallowPaint
 {
     public static class Program
     {
-        public const string Version = "1.3";
+        public const string Version = "1.3.1";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -386,14 +386,14 @@ namespace HallowPaint
         public void CheckForUpdate(bool manual)
         {
             if (Paths.TestMode || SnapMode) return;
-            if (manual) UpdateText = "Checking GitHub for a newer Hallow Paint...";
+            if (manual) UpdateText = "Checking for a newer Hallow Paint...";
             new Thread(() =>
             {
                 var r = Updater.Latest();
                 ui.BeginInvoke(new Action(() =>
                 {
                     S.LastUpdateCheck = DateTime.Now.ToString("s"); S.Save();
-                    if (r == null) { if (manual) UpdateText = "Couldn't reach GitHub - try again later."; }
+                    if (r == null) { if (manual) UpdateText = "Couldn't reach the update server - try again later."; }
                     else if (!Updater.IsNewer(r)) { if (manual) UpdateText = "You have the newest version (v" + Program.Version + ")."; }
                     else { pending = r; UpdateText = "Hallow Paint v" + r.Version.ToString(2) + " is available."; if (!manual) Flash("arrows-rotate", UpdateText + " Settings > About installs it.", 6); }
                     if (settings != null && settings.IsLoaded) settings.Go("about");
@@ -405,7 +405,7 @@ namespace HallowPaint
         {
             if (pending == null) return;
             if (Windows.Any(w => w.Doc.Dirty) && MessageBox.Show(owner, "Some pictures aren't saved. They'll be kept and reopened after the update.\n\nInstall Hallow Paint v" + pending.Version.ToString(2) + " now?", "Update Hallow Paint", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-            if (!Windows.Any(w => w.Doc.Dirty) && MessageBox.Show(owner, "Install Hallow Paint v" + pending.Version.ToString(2) + " now?\n\nIt downloads from GitHub, checks the file, and reopens by itself.", "Update Hallow Paint", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (!Windows.Any(w => w.Doc.Dirty) && MessageBox.Show(owner, "Install Hallow Paint v" + pending.Version.ToString(2) + " now?\n\nIt downloads from Hallow's release page, checks the file, and reopens by itself.", "Update Hallow Paint", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             var r = pending; UpdateText = "Updating...";
             new Thread(() => { var err = Updater.Install(r); ui.BeginInvoke(new Action(() => { UpdateText = err ?? "Installing - Hallow Paint reopens by itself."; if (settings != null && settings.IsLoaded) settings.Go("about"); })); }) { IsBackground = true }.Start();
         }

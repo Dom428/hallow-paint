@@ -56,6 +56,9 @@ namespace HallowPaint
                 {
                     var sw = new SettingsWindow(c, sec); Snap.Save(sw, Path.Combine(dir, "settings-" + sec + "-" + look + ".png"), 760, sec == "keys" ? 0 : 600);
                 }
+                // 1.3.1: the whole About page (with "What powers Hallow Paint"), normal and narrow
+                var sa = new SettingsWindow(c, "about"); Snap.Save(sa, Path.Combine(dir, "settings-about-full-" + look + ".png"), 760, 0);
+                var sn = new SettingsWindow(c, "about"); Snap.Save(sn, Path.Combine(dir, "settings-about-narrow-" + look + ".png"), 560, 0);
                 New12(c, dir, look);
             }
         }

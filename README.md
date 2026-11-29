@@ -4,6 +4,8 @@ A better MS Paint for Windows 11 - Paint.NET-lite, gamer-friendly, part of the H
 adjustments with a live preview, and big pictures (8K) that stay smooth. One small exe, no install of anything else (.NET
 Framework 4.8 and WPF ship with Windows), dark and light, the Hallow accent.
 
+**New in 1.3.1**: Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
+
 **New in 1.3** (the 1.2 "selections and transforms" release and most of the 1.3 painting list, together):
 - **Free transform** (Ctrl+T, or the move tool's "Free transform"): handles on the canvas scale (Shift keeps the ratio, Alt scales
   from the centre), the knob above the box - or anywhere outside it - turns (Shift = 15 degree steps), inside moves. Width, height

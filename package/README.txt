@@ -5,6 +5,9 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.3.1 - CLEANER WORDING
+- Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About
+
 WHAT'S NEW IN 1.3
 - Free transform (Ctrl+T): scale and turn the selection or layer with handles on the canvas (Shift keeps the ratio / snaps to
   15 degrees), Enter applies, Esc cancels, arrow keys nudge. Ctrl+Alt+T transforms just the selection outline.

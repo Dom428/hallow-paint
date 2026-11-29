@@ -1,6 +1,9 @@
 # Hallow Paint roadmap
 
-## 1.3 (this release - the 1.2 list and most of the 1.3 list together)
+## 1.3.1 (this release)
+Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
+
+## 1.3 (the 1.2 list and most of the 1.3 list together)
 Selections and transforms: feathered / anti-aliased selection edges (smooth ellipse and lasso, a Feather setting, Select >
 Feather); select by colour range; grow / shrink / border; free transform of a selection or layer (on-canvas handles to scale and
 rotate, bicubic resampling, typed width / height / angle, Enter / Esc) and of the selection outline alone; arrow keys nudge;

@@ -55,7 +55,7 @@ namespace HallowPaint
                 row.Children.Add(t);
             }
             look.Children.Add(row);
-            look.Children.Add(Ui.Small("\"Follow Hallow\" uses the mode chosen in Hallow Toolkit (theme.json): dark, light or Windows' own setting."));
+            look.Children.Add(Ui.Small("\"Follow Hallow\" uses the mode chosen in Hallow Toolkit: dark, light or Windows' own setting."));
             look.Children.Add(Ui.Switch("Use the Hallow accent colour (from Hallow Toolkit)", S.UseHallowAccent, on => { S.UseHallowAccent = on; S.Save(); c.ApplyLook(true); }));
             page.Children.Add(Ui.Card(look));
 
@@ -132,9 +132,17 @@ namespace HallowPaint
             page.Children.Add(Ui.Card(cr));
             var priv = new StackPanel();
             priv.Children.Add(Ui.Heading("Privacy"));
-            priv.Children.Add(Ui.Small("Everything stays on this PC. Other Hallow apps only see counts (windows, pictures, layers, unsaved pictures) - never a file name, folder or path. The only network use is the update check (GitHub), which asks before installing."));
+            priv.Children.Add(Ui.Small("Everything stays on this PC. Other Hallow apps only see counts (windows, pictures, layers, unsaved pictures) - never a file name, folder or path. The only network use is the update check, which asks before installing."));
             page.Children.Add(Ui.Card(priv));
-            page.Children.Add(Ui.Small("Icons: Font Awesome Free by Fonticons, Inc. (CC BY 4.0)."));
+            // 1.3.1: the one place that names everything Hallow Paint is built on (everyday screens use Hallow's own words)
+            var pw = new StackPanel();
+            pw.Children.Add(Ui.Label("What powers Hallow Paint"));
+            foreach (var part in PoweredBy) { var t = Ui.Small("\u2022  " + part); t.Margin = new Thickness(0, 3, 0, 0); pw.Children.Add(t); }
+            page.Children.Add(Ui.Card(pw));
         }
+        public static readonly string[] PoweredBy = {
+            "Windows and .NET Framework 4.8 (WPF): the window, drawing, text and picture files (PNG, JPEG, BMP, GIF, TIFF, ICO), all built into Windows.",
+            "Updates: GitHub releases of Dom428/hallow-paint - checked at most once a day, installed only when you say so, and matched against the release's SHA-256 checksum.",
+            "Icons: Font Awesome Free by Fonticons, Inc. (CC BY 4.0) - licence in FontAwesome-LICENSE.txt." };
     }
 }
