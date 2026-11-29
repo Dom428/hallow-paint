@@ -65,6 +65,7 @@ namespace HallowPaint.Tests
                 if (!quick) Performance8K();
                 PipeAndStatus();
                 CrashAndManifest();
+                New12();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Family.Stopping = true;
@@ -624,7 +625,7 @@ namespace HallowPaint.Tests
             int errors = 0;
             foreach (var t in ToolInfo.All) { try { w.SelectTool(t.Id); } catch { errors++; } }
             Ok(errors == 0 && w.T.Tool == "pixelate", "every tool selects and builds its options");
-            foreach (var m in new[] { "File", "Edit", "View", "Image", "Layers", "Adjustments", "Help" }) { try { if (w.Menu(m).Items.Count == 0) errors++; } catch { errors++; } }
+            foreach (var m in MainWindow.MenuNames) { try { if (w.Menu(m).Items.Count == 0) errors++; } catch { errors++; } }
             Ok(errors == 0, "every menu builds");
             Ok(Icons.Names.Count() >= 70 && ToolInfo.All.All(t => Icons.Has(t.Icon)), "every tool has an icon");
             Look.IsLight = true; Program.LoadTheme(Application.Current); w.BuildUi(); Look.IsLight = false; Program.LoadTheme(Application.Current); w.BuildUi();

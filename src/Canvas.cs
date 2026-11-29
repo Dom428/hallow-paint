@@ -13,6 +13,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace HallowPaint
 {
@@ -110,7 +111,7 @@ namespace HallowPaint
             if (w <= 0 || h <= 0) return false;
             if (wb != null && w == vw && h == vh) return true;
             double cx = vw > 0 ? (vw / 2.0 - OffX) / Zoom : 0, cy = vh > 0 ? (vh / 2.0 - OffY) / Zoom : 0; bool had = vw > 0;
-            vw = w; vh = h; wb = new WriteableBitmap(w, h, 96 * Scale, 96 * Scale, PixelFormats.Bgra32, null); buf = new int[w * h];
+            vw = w; vh = h; wb = new WriteableBitmap(w, h, 96 * Scale, 96 * Scale, PixelFormats.Bgra32, null); buf = new int[w * h]; ant = new byte[w * h];
             if (Doc != null)
             {
                 if (fitPending || !had || Fitted) Fit(Fitted && had && Zoom > 1);
@@ -169,7 +170,7 @@ namespace HallowPaint
                 rowG[i] = Math.Floor((dy - OffY) / z) != Math.Floor((dy - 1 - OffY) / z);
                 rowK[i] = ((int)Math.Floor((dy - OffY) / 8)) & 1;
             }
-            bool grid = PixelGrid && z >= 8;
+            bool grid = PixelGrid && z >= 8; int phase = antPhase;
             int[] b = buf; int stride = vw;
             Action<int> row = j =>
             {
@@ -199,18 +200,57 @@ namespace HallowPaint
                         }
                         if (grid && (colG[ii] || rowG[i])) o = 0xFF000000 | ((o & 0xFEFEFE) >> 1) | 0x404040;
                     }
+                    byte isAnt = 0;
                     if (sel != null)
                     {
-                        bool m = ixC >= 0 && iyC >= 0 && sel.M[iyC * W + ixC] != 0;
+                        // the edge is where the selection crosses half (feathered edges show their middle)
+                        bool m = ixC >= 0 && iyC >= 0 && sel.M[iyC * W + ixC] >= 128;
                         int ixP = colC[ii - 1];
-                        bool mx = ixP >= 0 && iyC >= 0 && sel.M[iyC * W + ixP] != 0, my = ixC >= 0 && iyP >= 0 && sel.M[iyP * W + ixC] != 0;
-                        if (m != mx || m != my) o = (((dx + dy) >> 2) & 1) == 0 ? 0xFF000000 : 0xFFFFFFFF;
+                        bool mx = ixP >= 0 && iyC >= 0 && sel.M[iyC * W + ixP] >= 128, my = ixC >= 0 && iyP >= 0 && sel.M[iyP * W + ixC] >= 128;
+                        if (m != mx || m != my) { o = AntColor(dx, dy, phase); isAnt = 1; }
                     }
+                    ant[line + dx] = isAnt;
                     b[line + dx] = (int)o;
                 }
             };
             if (dr.Area > 60000) Parallel.For(0, dr.H, row); else for (int j = 0; j < dr.H; j++) row(j);
             Push(dr);
+            if (sel != null) StartAnts();
+        }
+
+        // ---- v1.2: marching ants. The edge pixels are remembered while drawing; a timer only recolours those (cheap at any size).
+        // Windows' "animation effects" off = they stand still.
+        byte[] ant; int antPhase; DispatcherTimer antTimer;
+        static uint AntColor(int dx, int dy, int phase) { return (((dx + dy + 8 - phase) >> 2) & 1) == 0 ? 0xFF000000 : 0xFFFFFFFF; }
+        public static bool AnimateAnts = true;
+        void StartAnts()
+        {
+            if (antTimer != null || !AnimateAnts || HallowPaint.Snap.On) return;
+            bool motion = true; try { motion = SystemParameters.ClientAreaAnimation; } catch { }
+            if (!motion) return;
+            antTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(110) };
+            antTimer.Tick += (s, e) => MarchAnts();
+            antTimer.Start();
+        }
+        public int AntPhase { get { return antPhase; } }
+        // one step of the ants (the timer calls it; tests can too)
+        public void MarchAnts()
+        {
+            if (Doc == null || Doc.Sel == null || wb == null) { if (antTimer != null) { antTimer.Stop(); antTimer = null; } return; }
+            if (!IsVisible && !HallowPaint.Snap.On && antTimer != null) return;
+            antPhase = (antPhase + 1) & 7;
+            // the screen box the selection covers (plus a pixel for the edge)
+            var sb = Doc.Sel.Bounds; int ph = antPhase;
+            var dr = PxRect.LTRB((int)Math.Floor(sb.X * Zoom + OffX) - 2, (int)Math.Floor(sb.Y * Zoom + OffY) - 2, (int)Math.Ceiling(sb.Right * Zoom + OffX) + 2, (int)Math.Ceiling(sb.Bottom * Zoom + OffY) + 2).Intersect(new PxRect(0, 0, vw, vh));
+            if (dr.IsEmpty) return;
+            int l = int.MaxValue, t = int.MaxValue, r = -1, b = -1;
+            for (int y = dr.Y; y < dr.Bottom; y++)
+            {
+                int line = y * vw;
+                for (int x = dr.X; x < dr.Right; x++)
+                    if (ant[line + x] != 0) { buf[line + x] = (int)AntColor(x, y, ph); if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; b = y; }
+            }
+            if (r >= 0) Push(PxRect.LTRB(l, t, r + 1, b + 1));
         }
         static uint OverChecker(uint c, uint ck)
         {

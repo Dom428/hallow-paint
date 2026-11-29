@@ -23,7 +23,7 @@ namespace HallowPaint
         public readonly ToolState T;
         public readonly CanvasHost Host;
         readonly Dictionary<string, ToggleButton> toolButtons = new Dictionary<string, ToggleButton>();
-        readonly StackPanel options = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        readonly WrapPanel options = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };   // v1.2: wraps in narrow windows
         readonly StackPanel layerList = new StackPanel();
         Slider layerOpacity; ComboBox layerBlend; TextBlock layerOpacityText;
         Border primarySw, secondarySw; TextBox hexBox; WrapPanel recentPanel;
@@ -42,6 +42,7 @@ namespace HallowPaint
             Host.Hover += p => { if (stPos != null) stPos.Text = p.HasValue && Doc != null && p.Value.X >= 0 && p.Value.Y >= 0 && p.Value.X < Doc.W && p.Value.Y < Doc.H ? Ops.Fl(p.Value.X) + ", " + Ops.Fl(p.Value.Y) : ""; if (rulerH != null) { rulerH.Mouse = p; rulerV.Mouse = p; rulerH.InvalidateVisual(); rulerV.InvalidateVisual(); } };
             Host.Committed += () => { thumbSoon.Stop(); thumbSoon.Start(); };
             Host.View.ViewChanged += RefreshZoom;
+            Host.TransformChanged += OnTransformChanged;
             thumbSoon.Tick += (s, e) => { thumbSoon.Stop(); RefreshThumbs(); };
             Title = "Hallow Paint"; Width = c.S.WinW; Height = c.S.WinH; MinWidth = 820; MinHeight = 560;
             if (c.S.WinMax && !c.SnapMode) WindowState = System.Windows.WindowState.Maximized;
@@ -64,19 +65,20 @@ namespace HallowPaint
             RefreshAll();
         }
         void OnStructure() { RefreshLayers(); RefreshStatus(); }
-        void OnHistory() { RefreshTitle(); RefreshStatus(); thumbSoon.Stop(); thumbSoon.Start(); C.WriteStatus(false); }
-        public void RefreshAll() { RefreshTitle(); RefreshLayers(); RefreshColors(); RefreshRecent(); RefreshStatus(); RefreshZoom(); SelectTool(T.Tool); }
+        void OnHistory() { RefreshTitle(); RefreshStatus(); thumbSoon.Stop(); thumbSoon.Start(); C.WriteStatus(false); RefreshHistory(); }
+        public void RefreshAll() { RefreshTitle(); RefreshLayers(); RefreshColors(); RefreshRecent(); RefreshStatus(); RefreshZoom(); RefreshHistory(); SelectTool(T.Tool); }
 
         // ================================================================ layout
         public void BuildUi()
         {
             Ui.Prepare(this);
             var old = Host.Parent as Panel; if (old != null) old.Children.Remove(Host);
+            var oldBar = options.Parent as Border; if (oldBar != null) oldBar.Child = null;
             Host.View.BackColor = Look.IsLight ? 0xFFE2DDEA : 0xFF110E16;
             // v1.1: borderless panels - the options bar, tool palette, colours and layers are cards on the window's background
             var root = new DockPanel { LastChildFill = true };
             root.Children.Add(Docked(MenuBar(), System.Windows.Controls.Dock.Top));
-            root.Children.Add(Docked(new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Margin = new Thickness(8, 0, 8, 8), Padding = new Thickness(14, 6, 14, 6), MinHeight = 44, Child = new ScrollViewer { Content = options, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled } }, System.Windows.Controls.Dock.Top));
+            root.Children.Add(Docked(new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Margin = new Thickness(8, 0, 8, 8), Padding = new Thickness(14, 6, 14, 6), MinHeight = 44, Child = options }, System.Windows.Controls.Dock.Top));
             root.Children.Add(Docked(StatusBar(), System.Windows.Controls.Dock.Bottom));
             root.Children.Add(Docked(ToolPalette(), System.Windows.Controls.Dock.Left));
             root.Children.Add(Docked(SidePanel(), System.Windows.Controls.Dock.Right));
@@ -102,10 +104,10 @@ namespace HallowPaint
             var bar = new DockPanel { Margin = new Thickness(8, 6, 10, 6), LastChildFill = false };
             var logo = new Image { Source = Program.AppIcon(), Width = 20, Height = 20, Margin = new Thickness(6, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
             bar.Children.Add(logo);
-            foreach (var m in new[] { "File", "Edit", "View", "Image", "Layers", "Adjustments", "Help" })
+            foreach (var m in MenuNames)
             {
                 var name = m; var b = new Button { Content = m, Style = Ui.St("MenuBtn") };
-                b.Click += (s, e) => { var cm = Menu(name); cm.PlacementTarget = b; cm.Placement = PlacementMode.Bottom; cm.IsOpen = true; };
+                b.Click += (s, e) => { Host.Settle(); var cm = Menu(name); cm.PlacementTarget = b; cm.Placement = PlacementMode.Bottom; cm.IsOpen = true; };
                 bar.Children.Add(b);
             }
             // v1.1: three quiet icon buttons and the zoom (its menu has zoom in / out, fit, actual pixels and the presets)
@@ -147,6 +149,7 @@ namespace HallowPaint
             if (click != null) mi.Click += (s, e) => click();
             return mi;
         }
+        public static readonly string[] MenuNames = { "File", "Edit", "Select", "View", "Image", "Layers", "Adjustments", "Help" };
         public ContextMenu Menu(string name)
         {
             var cm = new ContextMenu(); Action<MenuItem> add = mi => cm.Items.Add(mi); Action sep = () => cm.Items.Add(new Separator());
@@ -174,17 +177,36 @@ namespace HallowPaint
                 case "Edit":
                     add(Item(Doc.History.UndoName == null ? "Undo" : "Undo " + Doc.History.UndoName.ToLowerInvariant(), "Ctrl+Z", "rotate-left", () => Undo()));
                     add(Item(Doc.History.RedoName == null ? "Redo" : "Redo " + Doc.History.RedoName.ToLowerInvariant(), "Ctrl+Y", "arrow-rotate-right", () => Redo()));
+                    {
+                        var fade = Item(FadeOp.CanFade(Doc) ? "Fade " + Doc.History.UndoName.ToLowerInvariant() + "..." : "Fade last step...", null, "circle-half-stroke", () => FadeLast());
+                        fade.IsEnabled = FadeOp.CanFade(Doc); add(fade);
+                    }
                     sep();
                     add(Item("Cut", "Ctrl+X", "scissors", () => Cut()));
                     add(Item("Copy", "Ctrl+C", "copy", () => Copy(false)));
                     add(Item("Copy merged", "Ctrl+Shift+C", "copy", () => Copy(true)));
                     add(Item("Paste as new layer", "Ctrl+V", "clipboard", () => Paste()));
                     sep();
+                    add(Item("Free transform", "Ctrl+T", "expand", () => FreeTransform(false)));
+                    add(Item("Erase selection", "Delete", "eraser", () => EraseSelection()));
+                    add(Item("Fill selection with primary", "Backspace", "tool-bucket", () => FillSelection()));
+                    break;
+                case "Select":
                     add(Item("Select all", "Ctrl+A", "tool-sel-rect", () => Doc.SetSelection(Selection.All(Doc.W, Doc.H), "Select all")));
                     add(Item("Deselect", "Ctrl+D", "xmark", () => Doc.SetSelection(null, "Deselect")));
                     add(Item("Invert selection", "Ctrl+I", "circle-half-stroke", () => InvertSelection()));
-                    add(Item("Erase selection", "Delete", "eraser", () => EraseSelection()));
-                    add(Item("Fill selection with primary", "Backspace", "tool-bucket", () => FillSelection()));
+                    sep();
+                    add(Item("Colour range...", null, "wand-magic-sparkles", () => ColorRangeDialog.Show(this)));
+                    sep();
+                    foreach (var k in new[] { "Grow", "Shrink", "Border", "Feather" })
+                    {
+                        var kind = k; var mi = Item(k + "...", k == "Feather" ? "Ctrl+Alt+D" : null, k == "Grow" ? "expand" : k == "Shrink" ? "compress" : k == "Border" ? "tool-sel-rect" : "droplet", () => SelectAmountDialog.Show(this, kind));
+                        mi.IsEnabled = Doc.Sel != null; add(mi);
+                    }
+                    sep();
+                    {
+                        var ts = Item("Transform selection outline", "Ctrl+Alt+T", "tool-move", () => FreeTransform(true)); ts.IsEnabled = Doc.Sel != null; add(ts);
+                    }
                     break;
                 case "View":
                     add(Item("Zoom in", "Ctrl+=", "magnifying-glass-plus", () => Host.View.ZoomStep(1)));
@@ -246,7 +268,7 @@ namespace HallowPaint
         {
             var wp = new WrapPanel { Width = 84, Margin = new Thickness(4, 6, 4, 6) };
             toolButtons.Clear();
-            string[] groups = { "rect-select ellipse-select lasso wand move", "brush pencil eraser fill", "line arrow rect ellipse text", "picker clone blur pixelate" };
+            string[] groups = { "rect-select ellipse-select lasso wand move", "brush pencil eraser fill gradient recolor", "line arrow rect ellipse text", "picker clone blur smudge pixelate" };
             foreach (var grp in groups)
             {
                 foreach (var id in grp.Split(' '))
@@ -265,10 +287,12 @@ namespace HallowPaint
         public void SelectTool(string id)
         {
             if (Host.Busy) return;
+            bool same = ToolInfo.Get(id).Id == T.Tool;
             T.Tool = ToolInfo.Get(id).Id;
             foreach (var kv in toolButtons) kv.Value.IsChecked = kv.Key == T.Tool;
-            Host.ToolChanged(); BuildOptions();
-            if (stTool != null) stTool.Text = ToolInfo.Get(T.Tool).Hint;
+            if (!(same && Host.Transforming)) Host.ToolChanged();   // the same tool again (a rebuilt window) keeps an open transform
+            BuildOptions();
+            RefreshStatus();
             C.S.Tool = T.Tool; C.SaveSettingsSoon();
         }
         // a key cycles through the tools that share it (S: rectangle / ellipse / lasso)
@@ -280,9 +304,12 @@ namespace HallowPaint
         }
 
         // ---- tool options
+        bool transformBar; TextBox xfW, xfH, xfA;
         public void BuildOptions()
         {
             options.Children.Clear();
+            transformBar = Host.Transforming;
+            if (transformBar) { TransformOptions(); return; }
             var ti = ToolInfo.Get(T.Tool);
             var title = new TextBlock { Text = ti.Name, FontWeight = FontWeights.SemiBold, Foreground = Ui.Res("Text"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), MinWidth = 96 };
             options.Children.Add(title);
@@ -290,15 +317,28 @@ namespace HallowPaint
             Action save = () => C.SaveToolState(T);
             switch (T.Tool)
             {
-                case "brush": case "eraser": case "clone": case "blur": case "pixelate":
+                case "brush": case "eraser": case "clone": case "blur": case "pixelate": case "smudge": case "recolor":
                     options.Children.Add(SliderRow("Size", 1, 500, b.Size, v => { b.Size = v; save(); Host.View.InvalidateVisual(); }, true));
-                    if (T.Tool != "pixelate") options.Children.Add(SliderRow("Hardness", 0, 100, b.Hardness * 100, v => { b.Hardness = v / 100; save(); }, false));
+                    if (T.Tool != "pixelate" && T.Tool != "recolor") options.Children.Add(SliderRow("Hardness", 0, 100, b.Hardness * 100, v => { b.Hardness = v / 100; save(); }, false));
                     if (T.Tool == "blur") options.Children.Add(SliderRow("Strength", 1, 30, T.BlurStrength, v => { T.BlurStrength = (int)v; save(); }, false));
                     else if (T.Tool == "pixelate") options.Children.Add(SliderRow("Block", 2, 100, T.PixelBlock, v => { T.PixelBlock = (int)v; save(); }, false));
+                    else if (T.Tool == "smudge") options.Children.Add(SliderRow("Strength", 1, 100, T.SmudgeStrength, v => { T.SmudgeStrength = v; save(); }, false));
+                    else if (T.Tool == "recolor")
+                    {
+                        options.Children.Add(SliderRow("Tolerance", 0, 100, T.RecolorTolerance, v => { T.RecolorTolerance = v; save(); }, false));
+                        options.Children.Add(Combo("Replace", new[] { "Start colour", "Secondary" }, T.RecolorFromSecondary ? 1 : 0, i => { T.RecolorFromSecondary = i == 1; save(); }));
+                    }
                     else options.Children.Add(SliderRow("Opacity", 1, 100, b.Opacity * 100, v => { b.Opacity = v / 100; save(); }, false));
                     options.Children.Add(Toggle("Smooth", b.Antialias, v => { b.Antialias = v; save(); }, "Smooth (anti-aliased) edges"));
                     options.Children.Add(Toggle("Pressure", b.PressureSize, v => { b.PressureSize = v; save(); }, "A pen's pressure changes the size (a mouse always draws full size)"));
+                    options.Children.Add(MoreButton());
                     if (T.Tool == "clone") options.Children.Add(Hint("Alt+click = source"));
+                    break;
+                case "gradient":
+                    options.Children.Add(Combo("Type", new[] { "Linear", "Radial" }, T.GradientRadial ? 1 : 0, i => { T.GradientRadial = i == 1; save(); }));
+                    options.Children.Add(Combo("Colours", new[] { "Primary to secondary", "Primary to transparent" }, T.GradientToTransparent ? 1 : 0, i => { T.GradientToTransparent = i == 1; save(); }));
+                    options.Children.Add(SliderRow("Opacity", 1, 100, T.GradientOpacity * 100, v => { T.GradientOpacity = v / 100; save(); }, false));
+                    options.Children.Add(Hint("Shift snaps to 45 degrees"));
                     break;
                 case "pencil": options.Children.Add(Hint("1 px, exactly the colour (left = primary, right = secondary)")); break;
                 case "fill": case "wand":
@@ -309,9 +349,18 @@ namespace HallowPaint
                     break;
                 case "rect-select": case "ellipse-select": case "lasso":
                     options.Children.Add(ModeCombo());
-                    options.Children.Add(Hint("Ctrl adds, Alt subtracts, Ctrl+D deselects"));
+                    options.Children.Add(SliderRow("Feather", 0, 100, T.Feather, v => { T.Feather = v; save(); }, false));
+                    if (T.Tool != "rect-select") options.Children.Add(Toggle("Smooth", T.SelSmooth, v => { T.SelSmooth = v; save(); }, "Smooth (anti-aliased) edges on the selection"));
+                    options.Children.Add(Hint("Ctrl adds, Alt subtracts"));
                     break;
-                case "move": options.Children.Add(Hint(Doc != null && Doc.Sel != null ? "Drag to move the selected pixels" : "Nothing selected - dragging moves the whole layer")); break;
+                case "move":
+                    options.Children.Add(Toggle("Outline only", T.MoveOutline, v => { T.MoveOutline = v; BuildOptions(); }, "Move the selection's outline, not the pixels"));
+                    {
+                        var ft = Ui.GhostBtn("Free transform", "Scale and turn with handles on the canvas (Ctrl+T)", () => FreeTransform(T.MoveOutline)); ft.Margin = new Thickness(4, 0, 10, 0);
+                        options.Children.Add(ft);
+                    }
+                    options.Children.Add(Hint(T.MoveOutline ? "Drag to move the outline; arrows nudge it" : Doc != null && Doc.Sel != null ? "Drag to move the selected pixels; arrows nudge" : "Nothing selected - dragging moves the whole layer"));
+                    break;
                 case "line": case "arrow":
                     options.Children.Add(SliderRow("Width", 1, 100, T.ShapeWidth, v => { T.ShapeWidth = v; save(); }, false));
                     options.Children.Add(Toggle("Smooth", T.Antialias, v => { T.Antialias = v; save(); }, "Smooth (anti-aliased) edges"));
@@ -342,8 +391,76 @@ namespace HallowPaint
                     options.Children.Add(Hint("Left click = primary, right click = secondary"));
                     break;
             }
+            SpaceRows();
         }
+        // a little room above and below each option, for when the bar wraps onto a second row
+        void SpaceRows() { foreach (var o in options.Children.OfType<FrameworkElement>()) o.Margin = new Thickness(o.Margin.Left, 2, o.Margin.Right, 2); }
         UIElement ModeCombo() { return Combo("Mode", new[] { "Replace", "Add", "Subtract", "Intersect" }, (int)T.SelMode, i => T.SelMode = (SelMode)i); }
+
+        // ---- v1.2: the free transform's bar - its size and angle as numbers, Apply (the one accent action) and Cancel
+        void TransformOptions()
+        {
+            var x = Host.Transform;
+            options.Children.Add(new TextBlock { Text = x.OutlineOnly ? "Transform selection" : "Free transform", FontWeight = FontWeights.SemiBold, Foreground = Ui.Res("Text"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), MinWidth = 96 });
+            xfW = NumEntry("Width", "%", v => Host.SetTransform(v, null, null));
+            xfH = NumEntry("Height", "%", v => Host.SetTransform(null, v, null));
+            xfA = NumEntry("Angle", "\u00B0", v => Host.SetTransform(null, null, v));
+            UpdateTransformFields();
+            var apply = Ui.AccentBtn("Apply", () => Host.ApplyTransform()); apply.ToolTip = "Apply (Enter)"; apply.Margin = new Thickness(6, 0, 0, 0); apply.MinWidth = 80;
+            var cancel = Ui.GhostBtn("Cancel", "Put it back (Esc)", () => Host.CancelTransform()); cancel.Margin = new Thickness(6, 0, 0, 0);
+            options.Children.Add(apply); options.Children.Add(cancel);
+            SpaceRows();
+        }
+        TextBox NumEntry(string label, string unit, Action<double> set)
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 0) };
+            sp.Children.Add(new TextBlock { Text = label, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) });
+            var box = new TextBox { Style = Ui.St("NumBox"), Width = 58 };
+            Action apply = () => { double v; if (double.TryParse(box.Text.Replace("%", "").Replace("\u00B0", "").Trim(), out v) && !double.IsNaN(v) && !double.IsInfinity(v)) set(v); else UpdateTransformFields(); };
+            box.KeyDown += (s, e) => { if (e.Key == Key.Enter) { apply(); Host.Focus(); e.Handled = true; } else if (e.Key == Key.Escape) { UpdateTransformFields(); Host.Focus(); e.Handled = true; } };
+            box.LostKeyboardFocus += (s, e) => apply();
+            sp.Children.Add(box);
+            sp.Children.Add(new TextBlock { Text = unit, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 0, 0) });
+            options.Children.Add(sp); return box;
+        }
+        void UpdateTransformFields()
+        {
+            var x = Host.Transform; if (x == null || xfW == null) return;
+            Action<TextBox, double, int> put = (t, v, dec) => { if (!t.IsKeyboardFocused) t.Text = Math.Round(v, dec).ToString(); };
+            put(xfW, x.Sx * 100, 1); put(xfH, x.Sy * 100, 1); put(xfA, x.Angle * 180 / Math.PI, 1);
+        }
+        void OnTransformChanged()
+        {
+            if (Host.Transforming != transformBar) { BuildOptions(); RefreshStatus(); RefreshHistory(); return; }
+            UpdateTransformFields();
+        }
+        public const string TransformHint = "Drag a handle to scale (Shift keeps the ratio, Alt from the centre), outside the box to turn (Shift: 15 degree steps), inside to move. Arrows nudge. Enter applies, Esc cancels.";
+        public void FreeTransform(bool outlineOnly) { if (Host.Transforming) return; Host.StartTransform(outlineOnly); }
+
+        // ---- v1.2: the "..." beside a brush's options: spacing, scatter, pressure to opacity (and recolour's hardness)
+        UIElement MoreButton()
+        {
+            var b = new Button { Content = Icons.Make("ellipsis", 14, Pal.B("#CFC8DC")), Style = Ui.St("Flat"), ToolTip = "More brush settings (spacing, scatter, pen pressure)", Padding = new Thickness(7, 6, 7, 6), Margin = new Thickness(2, 0, 6, 0) };
+            b.Click += (s, e) => { var pop = new Popup { Child = BrushMorePanel(), PlacementTarget = b, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 6 }; pop.IsOpen = true; };
+            return b;
+        }
+        public FrameworkElement BrushMorePanel()
+        {
+            var b = T.Brush; Action save = () => C.SaveToolState(T);
+            var sp = new StackPanel();
+            sp.Children.Add(Ui.Label("Brush"));
+            Func<UIElement, UIElement> row = e => { var p = (StackPanel)e; ((TextBlock)p.Children[0]).MinWidth = 66; p.Margin = new Thickness(0, 0, 0, 8); return p; };
+            sp.Children.Add(row(SliderRow("Spacing", 1, 200, b.Spacing * 100, v => { b.Spacing = v / 100; save(); }, false)));
+            sp.Children.Add(row(SliderRow("Scatter", 0, 200, b.Scatter * 100, v => { b.Scatter = v / 100; save(); }, false)));
+            if (T.Tool == "recolor") sp.Children.Add(row(SliderRow("Hardness", 0, 100, b.Hardness * 100, v => { b.Hardness = v / 100; save(); }, false)));
+            var pr = new WrapPanel { Margin = new Thickness(-2, 2, 0, 0) };
+            pr.Children.Add(Toggle("Pressure: size", b.PressureSize, v => { b.PressureSize = v; save(); BuildOptions(); }, "A pen's pressure changes the size"));
+            pr.Children.Add(Toggle("Pressure: opacity", b.PressureOpacity, v => { b.PressureOpacity = v; save(); }, "A pen's pressure changes the opacity (the strength, for smudge)"));
+            sp.Children.Add(pr);
+            var note = Ui.Small("Spacing is the gap between dabs (% of the size); scatter spreads them out. Pressure only comes from a pen - a mouse always paints at full size and strength.");
+            note.MaxWidth = 280; note.Margin = new Thickness(0, 8, 0, 0); sp.Children.Add(note);
+            return new Border { Background = Ui.Res("PanelHi"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 14, 16, 14), Child = sp };
+        }
         static TextBlock Hint(string s) { var t = Ui.Muted(s); t.Margin = new Thickness(4, 0, 0, 0); return t; }
         UIElement Toggle(string text, bool on, Action<bool> changed, string tip)
         {
@@ -408,11 +525,8 @@ namespace HallowPaint
             var colCard = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = col };
             DockPanel.SetDock(colCard, System.Windows.Controls.Dock.Top); side.Children.Add(colCard);
 
-            // layers
-            var lay = new DockPanel { Margin = new Thickness(14, 12, 14, 10) };
-            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            head.Children.Add(Ui.Label("LAYERS"));
-            DockPanel.SetDock(head, System.Windows.Controls.Dock.Top); lay.Children.Add(head);
+            // layers / history (v1.2: two text tabs share the card)
+            var lay = new DockPanel();
             var btns = new WrapPanel { Margin = new Thickness(-4, 6, 0, 0) };
             btns.Children.Add(Ui.IconBtn("plus", "Add new layer (Ctrl+Shift+N)", () => Adjust.AddLayer(Doc)));
             btns.Children.Add(Ui.IconBtn("clone", "Duplicate layer (Ctrl+Shift+D)", () => Adjust.DuplicateLayer(Doc)));
@@ -451,8 +565,105 @@ namespace HallowPaint
             var listBorder = new Border { Background = Brushes.Transparent, Margin = new Thickness(-6, 0, -6, 0), Child = sv, AllowDrop = true };
             listBorder.Drop += (s, e) => { DropAsLayers(e); e.Handled = true; };
             lay.Children.Add(listBorder);
-            side.Children.Add(new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Child = lay });
+            var card = new DockPanel { Margin = new Thickness(14, 4, 14, 10) };
+            var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-12, 0, 0, 6) };
+            tabLayers = SideTab("Layers"); tabHistory = SideTab("History");
+            tabs.Children.Add(tabLayers); tabs.Children.Add(tabHistory);
+            DockPanel.SetDock(tabs, System.Windows.Controls.Dock.Top); card.Children.Add(tabs);
+            layersPane = lay; historyPane = HistoryPane();
+            var panes = new Grid(); panes.Children.Add(layersPane); panes.Children.Add(historyPane); card.Children.Add(panes);
+            tabLayers.Click += (s, e) => ShowSideTab(false); tabHistory.Click += (s, e) => ShowSideTab(true);
+            ShowSideTab(C.S.SideTab == "history");
+            side.Children.Add(new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Child = card });
             return new Border { Margin = new Thickness(0, 0, 8, 8), Child = side };
+        }
+        ToggleButton tabLayers, tabHistory; FrameworkElement layersPane, historyPane; StackPanel historyList; Button fadeBtn;
+        static ToggleButton SideTab(string text) { return new ToggleButton { Content = text, Style = Ui.St("Tab"), Height = 36, Padding = new Thickness(12, 0, 12, 0) }; }
+        public bool HistoryShown { get { return historyPane != null && historyPane.Visibility == Visibility.Visible; } }
+        public void ShowSideTab(bool history)
+        {
+            if (tabLayers == null) return;
+            tabLayers.IsChecked = !history; tabHistory.IsChecked = history;
+            layersPane.Visibility = history ? Visibility.Collapsed : Visibility.Visible; historyPane.Visibility = history ? Visibility.Visible : Visibility.Collapsed;
+            var v = history ? "history" : "layers"; if (C.S.SideTab != v) { C.S.SideTab = v; C.SaveSettingsSoon(); }
+            if (history) RefreshHistory();
+        }
+
+        // ---- v1.2: the history panel - every step (oldest at the top); click one to go back to it, or forward again
+        FrameworkElement HistoryPane()
+        {
+            var dp = new DockPanel();
+            var btns = new WrapPanel { Margin = new Thickness(-4, 6, 0, 0) };
+            btns.Children.Add(Ui.IconBtn("rotate-left", "Undo (Ctrl+Z)", () => Undo()));
+            btns.Children.Add(Ui.IconBtn("arrow-rotate-right", "Redo (Ctrl+Y)", () => Redo()));
+            fadeBtn = Ui.GhostBtn("Fade last step...", "Mix the last step back towards the picture before it", () => FadeLast()); fadeBtn.Margin = new Thickness(4, 0, 0, 0);
+            btns.Children.Add(fadeBtn);
+            DockPanel.SetDock(btns, System.Windows.Controls.Dock.Bottom); dp.Children.Add(btns);
+            historyList = new StackPanel();
+            dp.Children.Add(new Border { Margin = new Thickness(-6, 0, -6, 0), Child = new ScrollViewer { Content = historyList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } });
+            return dp;
+        }
+        public const int HistoryRowsShown = 300;
+        public void RefreshHistory()
+        {
+            if (historyList == null || Doc == null) return;
+            fadeBtn.IsEnabled = FadeOp.CanFade(Doc) && !Host.Transforming;
+            if (!HistoryShown) return;
+            historyList.Children.Clear();
+            var h = Doc.History; int total = h.Total, pos = h.Position, first = Math.Max(0, total - HistoryRowsShown);
+            string startName = first > 0 || h.Dropped > 0 ? "Earlier steps" : Doc.Path != null ? "Opened" : "New picture";
+            FrameworkElement current = null;
+            var top = HistoryRow(startName, "image", first, pos == first, pos < first); historyList.Children.Add(top); if (pos == first) current = top;
+            for (int i = first; i < total; i++)
+            {
+                var name = h.Step(i).Name; var row = HistoryRow(name, StepIcon(name), i + 1, pos == i + 1, i >= pos);
+                historyList.Children.Add(row); if (pos == i + 1) current = row;
+            }
+            if (current != null) { var c = current; Dispatcher.BeginInvoke(new Action(() => c.BringIntoView()), DispatcherPriority.Loaded); }
+        }
+        public int HistoryRowCount { get { return historyList == null ? 0 : historyList.Children.Count; } }
+        FrameworkElement HistoryRow(string text, string icon, int position, bool current, bool undone)
+        {
+            var fg = undone ? Ui.Res("Muted") : Ui.Res("Text");
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var ic = Icons.Make(Icons.Has(icon) ? icon : "sliders", 13, fg); ic.Margin = new Thickness(8, 0, 10, 0); ic.VerticalAlignment = VerticalAlignment.Center; if (undone) ic.Opacity = 0.7;
+            sp.Children.Add(ic);
+            sp.Children.Add(new TextBlock { Text = text, Foreground = fg, FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal, FontStyle = undone ? FontStyles.Italic : FontStyles.Normal, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+            var row = new Border { Child = sp, Height = 30, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 1, 0, 1), Background = current ? Ui.Res("SelBg") : Brushes.Transparent, Cursor = Cursors.Hand,
+                ToolTip = current ? "The picture is at this step" : undone ? "Click to redo up to here" : "Click to go back to here" };
+            if (!current) { row.MouseEnter += (s, e) => row.Background = Ui.Res("HoverBg"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent; }
+            row.MouseLeftButtonUp += (s, e) => HistoryGo(position);
+            return row;
+        }
+        // going to a step: an open free transform or typed text is dropped (it isn't a step yet)
+        public void HistoryGo(int position)
+        {
+            if (Host.Busy) return;
+            Host.CancelTransform(); Host.CancelText();
+            Doc.History.GoTo(position);
+        }
+        static string StepIcon(string name)
+        {
+            var n = (name ?? "").ToLowerInvariant();
+            string[][] map = {
+                new[] { "fade", "circle-half-stroke" }, new[] { "transform", "expand" }, new[] { "move layer", "layer-group" }, new[] { "move", "tool-move" }, new[] { "nudge", "tool-move" }, new[] { "brush", "tool-brush" }, new[] { "pencil", "tool-pencil" }, new[] { "eraser", "eraser" }, new[] { "erase", "eraser" },
+                new[] { "gradient", "tool-gradient" }, new[] { "fill", "tool-bucket" }, new[] { "line", "tool-line" }, new[] { "arrow", "tool-arrow" }, new[] { "rectangle select", "tool-sel-rect" },
+                new[] { "ellipse select", "tool-sel-ellipse" }, new[] { "rectangle", "tool-rect" }, new[] { "ellipse", "tool-ellipse" }, new[] { "text", "font" }, new[] { "lasso", "tool-lasso" },
+                new[] { "wand", "wand-magic-sparkles" }, new[] { "colour range", "wand-magic-sparkles" },
+                new[] { "grow", "expand" }, new[] { "shrink", "compress" }, new[] { "border", "tool-sel-rect" }, new[] { "feather", "droplet" }, new[] { "select", "tool-sel-rect" },
+                new[] { "clone", "tool-stamp" }, new[] { "blur", "droplet" }, new[] { "pixelate", "tool-pixelate" }, new[] { "smudge", "tool-smudge" }, new[] { "recolour", "tool-recolor" },
+                new[] { "layer", "layer-group" }, new[] { "merge", "layer-group" }, new[] { "flatten", "layer-group" }, new[] { "paste", "clipboard" }, new[] { "cut", "scissors" },
+                new[] { "resize", "compress" }, new[] { "canvas", "expand" }, new[] { "rotate", "arrows-rotate" }, new[] { "flip", "right-left" }, new[] { "crop", "crop-simple" },
+                new[] { "invert", "circle-half-stroke" }, new[] { "black and white", "circle-half-stroke" },
+            };
+            foreach (var m in map) if (n.Contains(m[0])) return m[1];
+            return "sliders";
+        }
+        void FadeLast()
+        {
+            Host.Settle();
+            if (!FadeOp.CanFade(Doc)) { C.Flash("circle-info", "Only a painting or adjustment step can be faded.", 3); return; }
+            FadeDialog.Show(this);
         }
         void CommitOpacity(ref Layer opLayer, ref int opStart)
         {
@@ -589,7 +800,7 @@ namespace HallowPaint
             stSize.Text = Doc.W + " x " + Doc.H + " px  -  " + Doc.Layers.Count + (Doc.Layers.Count == 1 ? " layer" : " layers");
             stSel.Text = Doc.Sel == null ? "" : "Selection " + Doc.Sel.Bounds.W + " x " + Doc.Sel.Bounds.H;
             stMem.Text = "Undo " + Doc.History.UndoCount + "  -  " + Sizes.Mb(Doc.History.Bytes);
-            stTool.Text = ToolInfo.Get(T.Tool).Hint;
+            stTool.Text = Host.Transforming ? TransformHint : ToolInfo.Get(T.Tool).Hint;
         }
         void RefreshZoom()
         {
@@ -600,8 +811,8 @@ namespace HallowPaint
         public void RefreshTitle() { if (Doc != null) Title = Doc.Name + (Doc.Dirty ? " *" : "") + " - Hallow Paint"; }
 
         // ================================================================ commands
-        public void Undo() { if (Host.EditingText) { Host.CancelText(); return; } if (Host.Busy) return; Doc.History.Undo(); }
-        public void Redo() { if (Host.Busy) return; Doc.History.Redo(); }
+        public void Undo() { if (Host.EditingText) { Host.CancelText(); return; } if (Host.Transforming) { Host.CancelTransform(); return; } if (Host.Busy) return; Doc.History.Undo(); }
+        public void Redo() { if (Host.Busy || Host.Transforming) return; Doc.History.Redo(); }
         public void ToggleRulers() { C.S.Rulers = !C.S.Rulers; C.S.Save(); ApplyRulers(); }
         public void TogglePixelGrid() { C.S.PixelGrid = !C.S.PixelGrid; C.S.Save(); Host.View.PixelGrid = C.S.PixelGrid; Host.View.Refresh(); }
         void InvertSelection() { Doc.SetSelection(Doc.Sel == null ? null : Doc.Sel.Inverted(), "Invert selection"); }
@@ -615,7 +826,7 @@ namespace HallowPaint
             var src = merged ? new Surface(Doc.W, Doc.H, Doc.Comp) : Doc.ActiveLayer.S;
             var r = Doc.Sel == null ? Doc.Bounds : Doc.Sel.Bounds;
             var o = new Surface(r.W, r.H, src.CopyRect(r));
-            if (Doc.Sel != null && !Doc.Sel.IsRect) for (int y = 0; y < r.H; y++) for (int x = 0; x < r.W; x++) if (Doc.Sel.M[(r.Y + y) * Doc.W + r.X + x] == 0) o.P[y * r.W + x] = 0;
+            if (Doc.Sel != null && !Doc.Sel.IsRect) for (int y = 0; y < r.H; y++) for (int x = 0; x < r.W; x++) o.P[y * r.W + x] = Ops.MoveOp.Lift(o.P[y * r.W + x], Doc.Sel.M[(r.Y + y) * Doc.W + r.X + x]);
             return o;
         }
         public void Copy(bool merged) { HallowPaint.Clip.Current.SetImage(ImageIO.ToBitmap(CopySurface(merged))); C.Flash("copy", merged ? "Copied the picture (all visible layers)." : "Copied.", 1.5); }
@@ -658,7 +869,7 @@ namespace HallowPaint
 
         public bool Save(bool saveAs)
         {
-            Host.CommitText();
+            Host.Settle();
             string path = Doc.Path;
             if (saveAs || path == null || ImageIO.Kind(path) == "ico")
             {
@@ -693,7 +904,7 @@ namespace HallowPaint
 
         void OnClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            Host.CommitText();
+            Host.Settle();
             if (!ClosingForQuit && Doc.Dirty && !C.SnapMode)
             {
                 var r = MessageBox.Show(this, "Save changes to " + Doc.Name + " before closing?", "Hallow Paint", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
@@ -716,10 +927,26 @@ namespace HallowPaint
             if (inText && !(ctrl && (key == Key.S || key == Key.O || key == Key.N))) return;   // typing in a box: the box gets the keys
             if (key == Key.Space && !ctrl) { Host.SpaceDown(true); e.Handled = true; return; }
             e.Handled = true;
+            bool arrow = key == Key.Left || key == Key.Right || key == Key.Up || key == Key.Down;
+            int step = shift ? 10 : 1;
+            int ndx = key == Key.Left ? -step : key == Key.Right ? step : 0, ndy = key == Key.Up ? -step : key == Key.Down ? step : 0;
+            // v1.2: while a free transform is open: Enter applies, Esc (or Ctrl+Z) cancels, arrows nudge; anything else applies it first
+            if (Host.Transforming)
+            {
+                if (!ctrl && key == Key.Enter) { Host.ApplyTransform(); return; }
+                if (!ctrl && key == Key.Escape) { Host.CancelTransform(); return; }
+                if (ctrl && key == Key.Z && !shift) { Host.CancelTransform(); return; }
+                if (arrow && !ctrl && !alt) { Host.Nudge(ndx, ndy); return; }
+                if (ctrl && key == Key.T) return;
+                if (key == Key.LeftShift || key == Key.RightShift || key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt) { e.Handled = false; return; }
+                Host.Settle();
+            }
+            if (arrow && !ctrl && !alt) { if (T.Tool == "move") Host.Nudge(ndx, ndy); else e.Handled = false; return; }
             if (ctrl)
             {
                 switch (key)
                 {
+                    case Key.T: FreeTransform(alt); return;
                     case Key.N: if (shift) Adjust.AddLayer(Doc); else C.NewImage(this); return;
                     case Key.O: C.OpenDialog(this); return;
                     case Key.S: Save(shift); return;
@@ -730,7 +957,7 @@ namespace HallowPaint
                     case Key.C: Copy(shift); return;
                     case Key.V: if (alt) C.PasteNew(this); else Paste(); return;
                     case Key.A: Doc.SetSelection(Selection.All(Doc.W, Doc.H), "Select all"); return;
-                    case Key.D: if (shift) Adjust.DuplicateLayer(Doc); else Doc.SetSelection(null, "Deselect"); return;
+                    case Key.D: if (alt) { if (Doc.Sel != null) SelectAmountDialog.Show(this, "Feather"); } else if (shift) Adjust.DuplicateLayer(Doc); else Doc.SetSelection(null, "Deselect"); return;
                     case Key.I: if (shift) Adjust.Apply(Doc, AdjustKind.Invert, new AdjustParams()); else InvertSelection(); return;
                     case Key.G: if (shift) Adjust.Apply(Doc, AdjustKind.Grayscale, new AdjustParams()); else Adjust.RotateImage(Doc, 3); return;
                     case Key.H: Adjust.RotateImage(Doc, 1); return;

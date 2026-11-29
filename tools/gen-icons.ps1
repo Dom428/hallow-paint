@@ -1,6 +1,6 @@
 ﻿# Builds src\Icons.g.cs: Font Awesome Free path data for the icons Hallow Paint uses, copied from the Icons.g.cs files the sibling
 # Hallow apps already ship (same Font Awesome 7.3.1 data - nothing is downloaded), plus simple hand-drawn tool shapes Font Awesome
-# Free doesn't have in those files (pencil, brush, bucket, eyedropper, stamp, line, ellipse, selections, lasso, move).
+# Free doesn't have in those files (pencil, brush, bucket, eyedropper, stamp, line, ellipse, selections, lasso, move, gradient, smudge, recolour).
 #   .\tools\gen-icons.ps1                      looks in the sibling repos next to this one (..\HallowCapture, ..\HallowFiles, ...)
 #   .\tools\gen-icons.ps1 -From <Icons.g.cs>   use these files instead
 param([string[]]$From)
@@ -36,6 +36,9 @@ $own = [ordered]@{
     'tool-lasso'      = 'M256 56A216 140 0 1 1 255.9 56ZM256 104A168 92 0 1 0 256.1 104ZM148 316C112 364 128 428 196 456L180 488C92 452 76 372 116 300Z'
     'tool-move'       = 'M256 24L344 112H288V224H400V168L488 256L400 344V288H288V400H344L256 488L168 400H224V288H112V344L24 256L112 168V224H224V112H168Z'
     'tool-pixelate'   = 'M64 64H192V192H64ZM320 64H448V192H320ZM192 192H320V320H192ZM64 320H192V448H64ZM320 320H448V448H320Z'
+    'tool-gradient'   = 'M64 64H448V448H64ZM96 96H416V416H96ZM96 96H200V416H96ZM232 96H296V416H232ZM328 96H360V416H328ZM384 96H396V416H384Z'
+    'tool-smudge'     = 'M450.9 162.9L298.9 314.9A72 72 0 0 1 197.1 213.1L349.1 61.1A72 72 0 0 1 450.9 162.9ZM186 346L110 422L90 402L166 326ZM226 386L160 452L140 432L206 366ZM146 306L80 372L60 352L126 286Z'
+    'tool-recolor'    = 'M64 300A120 120 0 1 0 304 300A120 120 0 1 0 64 300ZM208 212A120 120 0 1 0 448 212A120 120 0 1 0 208 212ZM248 212A80 80 0 1 0 408 212A80 80 0 1 0 248 212Z'
 }
 if (-not $From) { $From = Get-ChildItem (Join-Path $PSScriptRoot '..\..') -Directory -Filter 'Hallow*' | Where-Object { $_.Name -ne 'HallowPaint' } | ForEach-Object { Join-Path $_.FullName 'src\Icons.g.cs' } | Where-Object { Test-Path $_ } }
 $have = @{}

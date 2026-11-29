@@ -89,11 +89,15 @@ namespace HallowPaint
             sp.Children.Add(Ui.Heading("Keyboard shortcuts"));
             var rows = new[] {
                 "Tools", "S|Rectangle / ellipse / lasso select (press again to cycle)", "W|Magic wand", "M|Move selection", "B|Brush", "P|Pencil", "E|Eraser", "F|Fill",
-                "O|Line / arrow", "U|Rectangle / ellipse", "T|Text", "K|Colour picker", "L|Clone stamp (Alt+click sets the source)", "R|Blur / pixelate brush",
+                "O|Line / arrow", "U|Rectangle / ellipse", "T|Text", "K|Colour picker", "L|Clone stamp (Alt+click sets the source)", "R|Blur / smudge / pixelate brush",
+                "G|Gradient", "C|Recolour", "Arrow keys|Move tool: nudge 1 px (Shift = 10)",
                 "[  ]|Brush size smaller / bigger", "X|Swap colours", "D|Black and white", "Space + drag|Pan (or the middle button)",
                 "View", "Ctrl+wheel|Zoom at the pointer", "Ctrl+=  Ctrl+-|Zoom in / out", "Ctrl+0|Fit in window", "Ctrl+1|Actual pixels (100%)", "Ctrl+Alt+R|Rulers", "Ctrl+'|Pixel grid (800% and up)",
                 "Edit", "Ctrl+Z  Ctrl+Y|Undo / redo", "Ctrl+X  Ctrl+C  Ctrl+V|Cut / copy / paste as a new layer", "Ctrl+Shift+C|Copy merged", "Ctrl+Alt+V|Paste into a new image",
-                "Ctrl+A  Ctrl+D  Ctrl+I|Select all / deselect / invert", "Delete  Backspace|Erase / fill the selection", "Esc|Deselect (or cancel the text)",
+                "Ctrl+A  Ctrl+D  Ctrl+I|Select all / deselect / invert", "Delete  Backspace|Erase / fill the selection", "Esc|Deselect (or cancel the text)", "Ctrl+Alt+D|Feather the selection",
+                "Free transform","Ctrl+T|Free transform (the selection, or the layer)", "Ctrl+Alt+T|Transform the selection outline only",
+                "Drag a handle|Scale (Shift keeps the ratio, Alt from the centre)", "Drag outside the box|Turn (Shift: 15 degree steps)",
+                "Arrow keys|Nudge 1 px (Shift = 10)", "Enter  Esc|Apply / cancel",
                 "Image and layers", "Ctrl+Shift+X|Crop to selection", "Ctrl+R  Ctrl+Shift+R|Resize / canvas size", "Ctrl+H  Ctrl+G  Ctrl+J|Rotate right / left / 180",
                 "Ctrl+Shift+N  Ctrl+Shift+D|New / duplicate layer", "Ctrl+M|Merge down", "Ctrl+]  Ctrl+[|Layer up / down", "Ctrl+Shift+F|Flatten", "F4|Layer properties",
                 "Adjustments", "Ctrl+L|Levels", "Ctrl+Shift+M|Curves", "Ctrl+Shift+U|Hue / saturation", "Ctrl+Shift+I|Invert colours", "Ctrl+Shift+G|Black and white",

@@ -1,6 +1,7 @@
 // Hallow Paint - "--snap <folder>": the windows drawn to PNGs in dark and light without showing them, from a generated picture only
 // (no file is opened or saved, no pipe, no settings written, a fake clipboard). Main window with layers, every tool's options, the
-// adjustment dialogs, resize / canvas size / new image / colour / layer dialogs, settings pages and a zoomed-in pixel grid.
+// adjustment dialogs, resize / canvas size / new image / colour / layer dialogs, settings pages and a zoomed-in pixel grid; v1.2:
+// free transform, the history panel, the selection / colour range / fade dialogs, the brush's "..." panel, the narrowest window.
 using System;
 using System.IO;
 using System.Linq;
@@ -55,6 +56,49 @@ namespace HallowPaint
                 {
                     var sw = new SettingsWindow(c, sec); Snap.Save(sw, Path.Combine(dir, "settings-" + sec + "-" + look + ".png"), 760, sec == "keys" ? 0 : 600);
                 }
+                New12(c, dir, look);
+            }
+        }
+
+        // v1.2 / 1.3 screens: free transform, the history panel (with a feathered selection and a gradient), the selection dialogs,
+        // Fade, the brush's "..." panel
+        static void New12(Controller c, string dir, string look)
+        {
+            // free transform: the ellipse selection on "Shapes", scaled, turned and moved, handles showing
+            var w = new MainWindow(c, Demo()); w.SelectTool("move");
+            w.Host.StartTransform(false);
+            var x = w.Host.Transform; x.Sx = 1.25; x.Sy = 1.1; x.Angle = 15 * Math.PI / 180; x.Cx -= 120; x.Cy += 60; w.Host.SetTransform(null, null, 15);
+            Snap.Save(w, Path.Combine(dir, "transform-" + look + ".png"), 1360, 860);
+            Snap.Save(w, Path.Combine(dir, "transform-narrow-" + look + ".png"), 900, 640);
+            w.Host.CancelTransform();
+            // history: a few steps (the last one undone), a feathered ellipse selected
+            var d = Demo(); d.Sel = null; var h = new MainWindow(c, d);
+            Adjust.AddLayer(d); d.ActiveLayer.Name = "Sky glow";
+            Ops.Gradient(d, new Point(0, 0), new Point(0, 520), false, 0xC0FFB45E, 0x00FFB45E, 1);
+            var st = new Stroke(d, StrokeKind.Brush, new BrushSettings { Size = 40, Hardness = 0.5, Spacing = 0.3, Scatter = 0.4 }, 0xFF7CC8F8);
+            st.Begin(new Point(200, 300), 1); for (int i = 1; i <= 30; i++) st.MoveTo(new Point(200 + i * 12, 300 + Math.Sin(i / 3.0) * 40), 1); st.End("Brush"); d.TouchAll();
+            d.SetSelection(Selection.Ellipse(d.W, d.H, new PxRect(700, 360, 320, 260), true), "Ellipse select");
+            d.SetSelection(SelectOps.Feather(d.Sel, 24), "Feather selection");
+            Adjust.Apply(d, AdjustKind.Invert, new AdjustParams());
+            d.History.Undo();
+            h.ShowSideTab(true);
+            Snap.Save(h, Path.Combine(dir, "history-" + look + ".png"), 1360, 860);
+            Snap.Save(h, Path.Combine(dir, "history-narrow-" + look + ".png"), 900, 640);
+            // dialogs (fixed widths)
+            var fa = new SelectAmountDialog(h, "Feather"); Snap.Save(fa, Path.Combine(dir, "select-feather-" + look + ".png"), fa.Width, 0); fa.Close();
+            var gr = new SelectAmountDialog(h, "Grow"); Snap.Save(gr, Path.Combine(dir, "select-grow-" + look + ".png"), gr.Width, 0); gr.Close();
+            var cr = new ColorRangeDialog(h); cr.Color = 0xFF7CC8F8; cr.Preview(); Snap.Save(cr,Path.Combine(dir, "colour-range-" + look + ".png"), cr.Width, 0); cr.Close();
+            d.History.Redo();
+            var fd = new FadeDialog(h); Snap.Save(fd, Path.Combine(dir, "fade-" + look + ".png"), fd.Width, 0); fd.Close();
+            h.ShowSideTab(false);
+            // the brush's "..." panel, on its own
+            h.SelectTool("brush");
+            var pw = new Window(); Ui.Prepare(pw); pw.Content = new System.Windows.Controls.Border { Padding = new Thickness(16), Child = h.BrushMorePanel() };
+            Snap.Save(pw, Path.Combine(dir, "brush-more-" + look + ".png"), 360, 0);
+            // the new tools' option bars at the smallest window width
+            foreach (var t in new[] { "gradient", "recolor", "smudge", "lasso", "move" })
+            {
+                h.SelectTool(t); Snap.Save(h, Path.Combine(dir, "narrowest-" + t + "-" + look + ".png"), 820, 560);
             }
         }
 

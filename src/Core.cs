@@ -173,7 +173,8 @@ namespace HallowPaint
 
     public enum SelMode { Replace, Add, Subtract, Intersect }
 
-    // a binary mask (0 / 255) the size of the image; null on the document = everything
+    // a mask the size of the image; null on the document = everything. 0 = out, 255 = in; v1.2: values in between are partly selected
+    // (feathered / anti-aliased edges) and every tool scales its effect by them.
     public class Selection
     {
         public readonly int W, H;
@@ -245,30 +246,96 @@ namespace HallowPaint
         }
         public static Selection FromMask(int w, int h, byte[] m) { var s = new Selection(w, h); Buffer.BlockCopy(m, 0, s.M, 0, m.Length); s.ComputeBounds(); return s; }
 
-        // this selection (null = none) combined with a new one
+        // v1.2: smooth (anti-aliased) edges - each pixel gets the share of it inside the shape: exact across, 4 samples down
+        public static Selection Ellipse(int w, int h, PxRect r, bool smooth)
+        {
+            if (!smooth) return Ellipse(w, h, r);
+            var s = new Selection(w, h); if (r.IsEmpty) return s;
+            double cx = r.X + r.W / 2.0, cy = r.Y + r.H / 2.0, rx = r.W / 2.0, ry = r.H / 2.0;
+            Coverage(s, Math.Max(0, r.Y), Math.Min(h, r.Bottom), (sy, spans) =>
+            {
+                double t = (sy - cy) / ry; if (t <= -1 || t >= 1) return;
+                double hw = rx * Math.Sqrt(1 - t * t); spans.Add(cx - hw); spans.Add(cx + hw);
+            });
+            return s;
+        }
+        public static Selection Polygon(int w, int h, IList<Point> pts, bool smooth)
+        {
+            if (!smooth) return Polygon(w, h, pts);
+            var s = new Selection(w, h); if (pts == null || pts.Count < 3) return s;
+            double minY = double.MaxValue, maxY = double.MinValue;
+            foreach (var p in pts) { minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y); }
+            Coverage(s, Math.Max(0, (int)Math.Floor(minY)), Math.Min(h, (int)Math.Ceiling(maxY) + 1), (sy, xs) =>
+            {
+                for (int i = 0, j = pts.Count - 1; i < pts.Count; j = i++)
+                {
+                    Point a = pts[i], b = pts[j];
+                    if ((a.Y <= sy && b.Y > sy) || (b.Y <= sy && a.Y > sy)) xs.Add(a.X + (sy - a.Y) / (b.Y - a.Y) * (b.X - a.X));
+                }
+                xs.Sort();
+            });
+            return s;
+        }
+        // rows y0..y1: spans(subRowY, list) fills in pairs of x (in, out); four sub-rows per pixel row, horizontal coverage exact
+        static void Coverage(Selection s, int y0, int y1, Action<double, List<double>> spans)
+        {
+            int w = s.W; var row = new double[w + 1]; var xs = new List<double>();
+            for (int y = y0; y < y1; y++)
+            {
+                Array.Clear(row, 0, row.Length);
+                for (int k = 0; k < 4; k++)
+                {
+                    xs.Clear(); spans(y + (k + 0.5) / 4, xs);
+                    for (int i = 0; i + 1 < xs.Count; i += 2)
+                    {
+                        double a = Math.Max(0, xs[i]), b = Math.Min(w, xs[i + 1]); if (b <= a) continue;
+                        int ia = (int)Math.Floor(a), ib = (int)Math.Floor(b);
+                        if (ia == ib) { row[ia] += (b - a) / 4; continue; }
+                        row[ia] += (ia + 1 - a) / 4;
+                        for (int x = ia + 1; x < ib; x++) row[x] += 0.25;
+                        if (ib < w) row[ib] += (b - ib) / 4;
+                    }
+                }
+                int line = y * w;
+                for (int x = 0; x < w; x++) { double v = row[x]; if (v > 0) s.M[line + x] = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(v * 255))); }
+            }
+            s.ComputeBounds();
+        }
+
+        // this selection (null = none) combined with a new one. Partly selected pixels: add = the larger, subtract = what's left,
+        // intersect = the smaller (the same as or / and-not / and for hard edges)
         public static Selection Combine(Selection old, Selection add, SelMode mode)
         {
             if (mode == SelMode.Replace || old == null) { if (mode == SelMode.Subtract || mode == SelMode.Intersect) return old == null ? null : old; return add; }
             var o = old.Clone(); o.IsRect = false;
             for (int i = 0; i < o.M.Length; i++)
             {
-                bool a = o.M[i] != 0, b = add.M[i] != 0;
-                bool r = mode == SelMode.Add ? a || b : mode == SelMode.Subtract ? a && !b : a && b;
-                o.M[i] = r ? (byte)255 : (byte)0;
+                int a = o.M[i], b = add.M[i];
+                int r = mode == SelMode.Add ? Math.Max(a, b) : mode == SelMode.Subtract ? Math.Min(a, 255 - b) : Math.Min(a, b);
+                o.M[i] = (byte)r;
             }
             o.ComputeBounds(); return o.IsEmpty ? null : o;
         }
-        public Selection Inverted() { var o = new Selection(W, H); for (int i = 0; i < M.Length; i++) o.M[i] = M[i] != 0 ? (byte)0 : (byte)255; o.ComputeBounds(); return o; }
+        public Selection Inverted() { var o = new Selection(W, H); for (int i = 0; i < M.Length; i++) o.M[i] = (byte)(255 - M[i]); o.ComputeBounds(); return o; }
         public Selection Offset(int dx, int dy)
         {
             var o = new Selection(W, H);
             for (int y = Bounds.Y; y < Bounds.Bottom; y++)
             {
                 int ny = y + dy; if (ny < 0 || ny >= H) continue;
-                for (int x = Bounds.X; x < Bounds.Right; x++) { int nx = x + dx; if (nx >= 0 && nx < W && M[y * W + x] != 0) o.M[ny * W + nx] = 255; }
+                for (int x = Bounds.X; x < Bounds.Right; x++) { int nx = x + dx; if (nx >= 0 && nx < W && M[y * W + x] != 0) o.M[ny * W + nx] = M[y * W + x]; }
             }
             o.ComputeBounds(); o.IsRect = IsRect; return o;
         }
+        // true when every pixel inside the bounds is fully selected (a plain rectangle)
+        public bool AllFull()
+        {
+            if (IsEmpty) return false;
+            for (int y = Bounds.Y; y < Bounds.Bottom; y++) for (int x = Bounds.X; x < Bounds.Right; x++) if (M[y * W + x] != 255) return false;
+            return true;
+        }
+        // the share of a pixel that's selected, 0..255 (no selection = everything)
+        public static int At(Selection s, int i) { return s == null ? 255 : s.M[i]; }
     }
 
     // ---------------------------------------------------------------- the document
@@ -365,8 +432,12 @@ namespace HallowPaint
 
         // one undoable change of layers / size: change() runs now, the before and after states are kept
         public void Structural(string name, Action change) { Structural(name, change, false); }
+        // v1.2: runs before a layer / selection change (the canvas finishes a free transform first)
+        public Action BeforeEdit;
+        public void Settle() { var h = BeforeEdit; if (h != null) h(); }
         public void Structural(string name, Action change, bool selectionToo)
         {
+            Settle();
             var before = Capture(); var selBefore = Sel;
             change();
             var after = Capture();
@@ -377,6 +448,7 @@ namespace HallowPaint
         }
         public void SetSelection(Selection s, string name)
         {
+            Settle();
             if (s != null && s.IsEmpty) s = null;
             if (s == Sel) return;
             History.Push(new UndoEntry { Name = name, HasSel = true, SelBefore = Sel, SelAfter = s });

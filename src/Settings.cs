@@ -58,12 +58,22 @@ namespace HallowPaint
         [DataMember] public double WinW = 1360, WinH = 860;
         [DataMember] public bool WinMax;
         [DataMember] public string Tool = "brush";
+        // v1.2 (older settings files don't have these - the defaults below apply)
+        [DataMember] public double BrushSpacing = 15, BrushScatter;          // % of the brush diameter
+        [DataMember] public double SelFeather; [DataMember] public bool SelSmooth = true;
+        [DataMember] public string GradientType = "linear", GradientColors = "secondary";
+        [DataMember] public double GradientOpacity = 100;
+        [DataMember] public double SmudgeStrength = 50, RecolorTolerance = 30;
+        [DataMember] public string RecolorSample = "start";
+        [DataMember] public string SideTab = "layers";
 
         [OnDeserializing] void Defaults(StreamingContext c)
         {
             Look = "follow"; UseHallowAccent = true; Recent = new List<string>(); RecentColors = new List<string>(); Primary = "#000000"; Secondary = "#FFFFFF";
             BrushSize = 20; Hardness = 75; Opacity = 100; ShapeWidth = 4; Antialias = true; PressureSize = true; Tolerance = 30; Contiguous = true;
             BlurStrength = 6; PixelBlock = 12; ShapeStyle = "outline"; Font = "Segoe UI"; FontSize = 36; PixelGrid = true; JpegQuality = 92; WinW = 1360; WinH = 860; Tool = "brush";
+            BrushSpacing = 15; BrushScatter = 0; SelFeather = 0; SelSmooth = true; GradientType = "linear"; GradientColors = "secondary"; GradientOpacity = 100;
+            SmudgeStrength = 50; RecolorTolerance = 30; RecolorSample = "start"; SideTab = "layers";
         }
         public static bool Frozen;   // --snap: never written
         public static string FilePath { get { return Path.Combine(Paths.Dir, "settings.json"); } }
@@ -89,6 +99,10 @@ namespace HallowPaint
             FontSize = Math.Max(4, Math.Min(1000, FontSize)); if (string.IsNullOrWhiteSpace(Font)) Font = "Segoe UI";
             JpegQuality = Math.Max(10, Math.Min(100, JpegQuality)); UndoMemoryMB = Math.Max(0, Math.Min(64 * 1024, UndoMemoryMB));
             Look = HallowPaint.Look.Normalize(Look);
+            BrushSpacing = Math.Max(1, Math.Min(200, BrushSpacing)); BrushScatter = Math.Max(0, Math.Min(200, BrushScatter)); SelFeather = Math.Max(0, Math.Min(250, SelFeather));
+            if (GradientType != "radial") GradientType = "linear"; if (GradientColors != "transparent") GradientColors = "secondary";
+            GradientOpacity = Math.Max(1, Math.Min(100, GradientOpacity)); SmudgeStrength = Math.Max(1, Math.Min(100, SmudgeStrength)); RecolorTolerance = Math.Max(0, Math.Min(100, RecolorTolerance));
+            if (RecolorSample != "secondary") RecolorSample = "start"; if (SideTab != "history") SideTab = "layers";
             if (WinW < 600 || WinW > 10000) WinW = 1360; if (WinH < 400 || WinH > 10000) WinH = 860;
         }
         public long UndoCapBytes

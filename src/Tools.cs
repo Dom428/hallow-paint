@@ -1,5 +1,6 @@
 // Hallow Paint - the tools on the canvas: mouse / pen input to the operations in Ops.cs, live previews (selection outlines, shapes
 // while dragging, the brush outline), the text box (editable until committed), space-drag panning and Ctrl+wheel zoom.
+// v1.2: the free transform's handles, the gradient drag, moving just the selection outline, arrow-key nudges.
 // A pen's pressure comes from WPF's stylus points (only when the pen reports it; a mouse always draws at full pressure).
 using System;
 using System.Collections.Generic;
@@ -20,11 +21,13 @@ namespace HallowPaint
             new ToolInfo("ellipse-select", "Ellipse select", "tool-sel-ellipse", "S", "Drag to select an ellipse. Ctrl adds, Alt subtracts, Shift makes a circle."),
             new ToolInfo("lasso", "Lasso select", "tool-lasso", "S", "Draw around what you want. Ctrl adds, Alt subtracts."),
             new ToolInfo("wand", "Magic wand", "wand-magic-sparkles", "W", "Click to select similar colours. Ctrl adds, Alt subtracts."),
-            new ToolInfo("move", "Move selection", "tool-move", "M", "Drag to move the selected pixels (the whole layer when nothing is selected)."),
+            new ToolInfo("move", "Move selection", "tool-move", "M", "Drag to move the selected pixels (the whole layer when nothing is selected). Arrow keys nudge 1 px (Shift = 10); Ctrl+T transforms."),
             new ToolInfo("brush", "Brush", "tool-brush", "B", "Left = primary colour, right = secondary. [ and ] change the size."),
             new ToolInfo("pencil", "Pencil", "tool-pencil", "P", "One pixel, exactly the colour, no smoothing."),
             new ToolInfo("eraser", "Eraser", "eraser", "E", "Erases to transparent. [ and ] change the size."),
             new ToolInfo("fill", "Fill", "tool-bucket", "F", "Click to fill similar colours (left = primary, right = secondary)."),
+            new ToolInfo("gradient", "Gradient", "tool-gradient", "G", "Drag from where the gradient starts to where it ends. Shift snaps to 45 degrees; right-drag swaps the colours."),
+            new ToolInfo("recolor", "Recolour", "tool-recolor", "C", "Paint over a colour to change it to the primary colour, keeping its shading."),
             new ToolInfo("line", "Line", "tool-line", "O", "Drag to draw a line. Shift snaps to 45 degrees."),
             new ToolInfo("arrow", "Arrow", "tool-arrow", "O", "Drag from the tail to the tip."),
             new ToolInfo("rect", "Rectangle", "tool-rect", "U", "Drag to draw. Shift makes a square."),
@@ -33,10 +36,11 @@ namespace HallowPaint
             new ToolInfo("picker", "Colour picker", "tool-picker", "K", "Left click = primary colour, right click = secondary."),
             new ToolInfo("clone", "Clone stamp", "tool-stamp", "L", "Alt+click to pick the source, then paint."),
             new ToolInfo("blur", "Blur brush", "droplet", "R", "Paint to blur."),
+            new ToolInfo("smudge", "Smudge", "tool-smudge", "R", "Drag to push colours along, like a finger in wet paint."),
             new ToolInfo("pixelate", "Pixelate brush", "tool-pixelate", "R", "Paint to pixelate (blocks line up across strokes)."),
         };
-        public static ToolInfo Get(string id) { return All.FirstOrDefault(t => t.Id == id) ?? All[5]; }
-        public bool IsBrushLike { get { return Id == "brush" || Id == "eraser" || Id == "clone" || Id == "blur" || Id == "pixelate"; } }
+        public static ToolInfo Get(string id) { return All.FirstOrDefault(t => t.Id == id) ?? All.First(t => t.Id == "brush"); }
+        public bool IsBrushLike { get { return Id == "brush" || Id == "eraser" || Id == "clone" || Id == "blur" || Id == "pixelate" || Id == "smudge" || Id == "recolor"; } }
     }
 
     public class ToolState
@@ -49,6 +53,11 @@ namespace HallowPaint
         public double ShapeWidth = 4; public Ops.ShapeStyle ShapeStyle = Ops.ShapeStyle.Outline; public bool Antialias = true;
         public Ops.TextStyle Text = new Ops.TextStyle();
         public int BlurStrength = 6, PixelBlock = 12;
+        // v1.2
+        public double Feather; public bool SelSmooth = true;          // new selections: soft edges (px), anti-aliased ellipse / lasso
+        public bool MoveOutline;                                       // the move tool moves the selection outline, not the pixels
+        public bool GradientRadial, GradientToTransparent; public double GradientOpacity = 1;
+        public double SmudgeStrength = 50, RecolorTolerance = 30; public bool RecolorFromSecondary;
     }
 
     public class CanvasHost : Grid
@@ -68,6 +77,11 @@ namespace HallowPaint
         Point? cloneSrc; Point? mouseImg; Point mouseDip;
         bool spaceDown, panning; Point panFrom; double panX, panY;
         TextBox textBox; Point textAt;
+        // v1.2
+        Ops.GradientOp grad; Selection outlineFrom; UndoEntry lastNudge;
+        TransformOp xf; string xfMode; int xfUx, xfUy; double xfCx0, xfCy0, xfSx0, xfSy0, xfA0;
+        public event Action TransformChanged;          // the free transform started, moved or ended (the options bar follows)
+        public const long LivePreviewPixels = 8L * 1000 * 1000;   // bigger gradients draw when the drag ends
 
         public CanvasHost(ToolState t)
         {
@@ -80,15 +94,26 @@ namespace HallowPaint
             Stylus.SetIsPressAndHoldEnabled(this, false); Stylus.SetIsFlicksEnabled(this, false);
             UpdateCursor();
         }
-        public void SetDoc(Document d) { CommitText(); View.SetDoc(d); }
+        public void SetDoc(Document d)
+        {
+            CommitText(); CancelTransform();
+            if (Doc != null) Doc.BeforeEdit = null;
+            View.SetDoc(d);
+            // a menu command, layer button or anything else that changes the picture finishes the free transform first
+            d.BeforeEdit = () => ApplyTransform();
+            lastNudge = null;
+        }
 
         public void ToolChanged()
         {
-            CommitText(); UpdateCursor(); View.InvalidateVisual();
+            CommitText(); ApplyTransform(); UpdateCursor(); View.InvalidateVisual();
         }
+        // finish what's open on the canvas (typed text, a free transform) before another command
+        public void Settle() { CommitText(); ApplyTransform(); }
         public void UpdateCursor()
         {
             if (spaceDown || panning) { Cursor = Cursors.Hand; return; }
+            if (xf != null) { Cursor = Cursors.SizeAll; return; }
             var ti = ToolInfo.Get(T.Tool);
             Cursor = ti.IsBrushLike ? Cursors.None : T.Tool == "move" ? Cursors.SizeAll : T.Tool == "text" ? Cursors.IBeam : Cursors.Cross;
         }
@@ -146,21 +171,36 @@ namespace HallowPaint
             if (Doc == null || drag != null) return false;
             shift = (mods & ModifierKeys.Shift) != 0; ctrl = (mods & ModifierKeys.Control) != 0; alt = (mods & ModifierKeys.Alt) != 0;
             if (textBox != null && T.Tool == "text") { CommitText(); return false; }
-            button = b; start = cur = img;
+            button = b; start = cur = img; lastNudge = null;
+            if (xf != null)
+            {
+                // free transform: a handle scales, the knob above (or anywhere outside the box) turns, inside moves
+                if (b != MouseButton.Left) return false;
+                xfMode = HitTransform(img, out xfUx, out xfUy);
+                xfCx0 = xf.Cx; xfCy0 = xf.Cy; xfSx0 = xf.Sx; xfSy0 = xf.Sy; xfA0 = xf.Angle;
+                drag = "xform"; return true;
+            }
             uint color = button == MouseButton.Right ? T.Secondary : T.Primary;
             var tool = T.Tool;
             switch (tool)
             {
-                case "brush": case "eraser": case "blur": case "pixelate": case "clone":
+                case "brush": case "eraser": case "blur": case "pixelate": case "clone": case "smudge": case "recolor":
                     {
                         if (tool == "clone" && alt) { cloneSrc = start; View.InvalidateVisual(); return false; }
                         if (tool == "clone" && cloneSrc == null) { Flash("Alt+click first to pick where to clone from."); return false; }
-                        var kind = tool == "brush" ? StrokeKind.Brush : tool == "eraser" ? StrokeKind.Eraser : tool == "blur" ? StrokeKind.Blur : tool == "pixelate" ? StrokeKind.Pixelate : StrokeKind.Clone;
+                        var kind = tool == "brush" ? StrokeKind.Brush : tool == "eraser" ? StrokeKind.Eraser : tool == "blur" ? StrokeKind.Blur : tool == "pixelate" ? StrokeKind.Pixelate
+                            : tool == "smudge" ? StrokeKind.Smudge : tool == "recolor" ? StrokeKind.Recolor : StrokeKind.Clone;
                         var bs = Clone(T.Brush); bs.Strength = kind == StrokeKind.Pixelate ? T.PixelBlock : T.BlurStrength;
+                        if (kind == StrokeKind.Smudge) { bs.Smudge = T.SmudgeStrength / 100; bs.Opacity = 1; }
+                        if (kind == StrokeKind.Recolor) bs.Tolerance = Ops.TolFromPercent(T.RecolorTolerance);
                         stroke = new Stroke(Doc, kind, bs, color);
                         if (kind == StrokeKind.Clone) { stroke.CloneDx = (int)Math.Round(cloneSrc.Value.X - start.X); stroke.CloneDy = (int)Math.Round(cloneSrc.Value.Y - start.Y); }
+                        if (kind == StrokeKind.Recolor)
+                            stroke.Target = T.RecolorFromSecondary ? (button == MouseButton.Right ? T.Primary : T.Secondary) : Ops.Pick(Doc, Ops.Fl(start.X), Ops.Fl(start.Y), false);
                         Doc.Touch(stroke.Begin(img, pressure)); drag = "stroke"; break;
                     }
+                case "gradient":
+                    grad = new Ops.GradientOp(Doc); drag = "gradient"; break;
                 case "pencil":
                     pencil = new Ops.PencilStroke(Doc, color); Doc.Touch(pencil.To(Ops.Fl(start.X), Ops.Fl(start.Y))); drag = "pencil"; break;
                 case "fill":
@@ -179,6 +219,11 @@ namespace HallowPaint
                         return false;
                     }
                 case "move":
+                    if (T.MoveOutline)
+                    {
+                        if (Doc.Sel == null) { Flash("Nothing is selected - \"outline only\" moves the selection's outline."); return false; }
+                        outlineFrom = Doc.Sel; drag = "outline"; break;
+                    }
                     move = new Ops.MoveOp(Doc); drag = "move"; break;
                 case "text":
                     StartText(start); return false;
@@ -190,7 +235,7 @@ namespace HallowPaint
             View.InvalidateVisual();
             return true;
         }
-        static BrushSettings Clone(BrushSettings b) { return new BrushSettings { Size = b.Size, Hardness = b.Hardness, Opacity = b.Opacity, Antialias = b.Antialias, PressureSize = b.PressureSize, PressureOpacity = b.PressureOpacity, Strength = b.Strength }; }
+        static BrushSettings Clone(BrushSettings b) { return b.Copy(); }
         SelMode ModeNow() { if (ctrl && alt) return SelMode.Intersect; if (ctrl) return SelMode.Add; if (alt) return SelMode.Subtract; return T.SelMode; }
 
         void Moved(object sender, MouseEventArgs e)
@@ -199,6 +244,7 @@ namespace HallowPaint
             mouseDip = e.GetPosition(View); mouseImg = View.ToImage(mouseDip);
             if (Hover != null) Hover(mouseImg);
             if (drag == "pan") { var p = e.GetPosition(this); View.PanTo(panX + (p.X - panFrom.X) * View.Scale, panY + (p.Y - panFrom.Y) * View.Scale); return; }
+            if (drag == null && xf != null && !spaceDown) { Cursor = TransformCursor(mouseImg.Value); return; }
             if (drag == null) { if (ToolInfo.Get(T.Tool).IsBrushLike) View.InvalidateVisual(); return; }
             if (drag == "stroke") { foreach (var p in Points(e)) PointerMove(p.Key, p.Value, Keyboard.Modifiers); return; }
             PointerMove(mouseImg.Value, 1, Keyboard.Modifiers);
@@ -206,10 +252,18 @@ namespace HallowPaint
         public void PointerMove(Point img, double pressure, ModifierKeys mods)
         {
             if (Doc == null || drag == null || drag == "pan") return;
-            shift = (mods & ModifierKeys.Shift) != 0;
+            shift = (mods & ModifierKeys.Shift) != 0; alt = (mods & ModifierKeys.Alt) != 0;
             cur = img;
             switch (drag)
             {
+                case "xform": TransformDrag(); Doc.Touch(xf.Preview()); View.InvalidateVisual(); FireTransform(); break;
+                case "gradient":
+                    if (grad.Area.Area <= LivePreviewPixels) Doc.Touch(GradientDraw());
+                    View.InvalidateVisual(); break;
+                case "outline":
+                    Doc.Sel = outlineFrom.Offset((int)Math.Round(cur.X - start.X), (int)Math.Round(cur.Y - start.Y));
+                    if (Doc.Sel.IsEmpty) Doc.Sel = null;
+                    View.RenderAll(); View.InvalidateVisual(); break;
                 case "stroke": Doc.Touch(stroke.MoveTo(img, pressure)); View.InvalidateVisual(); break;
                 case "pencil": Doc.Touch(pencil.To(Ops.Fl(cur.X), Ops.Fl(cur.Y))); break;
                 case "pick": { var c = Ops.Pick(Doc, Ops.Fl(cur.X), Ops.Fl(cur.Y), T.SampleImage); if (ColorPicked != null) ColorPicked(c, button == MouseButton.Right); break; }
@@ -234,8 +288,22 @@ namespace HallowPaint
                 case "stroke": { var en = stroke.End(Ops.StrokeName(stroke.Kind)); if (en != null && (stroke.Kind == StrokeKind.Brush)) Used(color); stroke = null; Done(); break; }
                 case "pencil": if (pencil.End() != null) Used(color); pencil = null; Done(); break;
                 case "move": move.End(); move = null; Doc.FireStructure(); Done(); break;
+                case "xform": FireTransform(); break;
+                case "gradient":
+                    {
+                        var r = GradientDraw(); var en = grad.End(); grad = null; Doc.Touch(r);
+                        if (en != null) { Used(color); Done(); }
+                        break;
+                    }
+                case "outline":
+                    {
+                        var moved = Doc.Sel; Doc.Sel = outlineFrom; outlineFrom = null;
+                        int odx = (int)Math.Round(cur.X - start.X), ody = (int)Math.Round(cur.Y - start.Y);
+                        if (odx != 0 || ody != 0) Doc.SetSelection(moved, "Move selection outline");
+                        Doc.FireStructure(); break;
+                    }
                 case "lasso":
-                    if (lasso.Count >= 3) Doc.SetSelection(Selection.Combine(Doc.Sel, Selection.Polygon(Doc.W, Doc.H, lasso), ModeNow()), "Lasso select");
+                    if (lasso.Count >= 3) Doc.SetSelection(Selection.Combine(Doc.Sel, Feathered(Selection.Polygon(Doc.W, Doc.H, lasso, T.SelSmooth)), ModeNow()), "Lasso select");
                     else if (ModeNow() == SelMode.Replace) Doc.SetSelection(null, "Deselect");
                     lasso = null; break;
                 case "shape": CommitShape(color); break;
@@ -243,6 +311,142 @@ namespace HallowPaint
             View.InvalidateVisual();
         }
         void Done() { if (Committed != null) Committed(); }
+
+        // ---- v1.2: gradient
+        Point GradientEnd()
+        {
+            if (!shift) return cur;
+            var v = cur - start; double ang = Math.Round(Math.Atan2(v.Y, v.X) / (Math.PI / 4)) * (Math.PI / 4); double len = v.Length;
+            return new Point(start.X + Math.Cos(ang) * len, start.Y + Math.Sin(ang) * len);
+        }
+        PxRect GradientDraw()
+        {
+            uint a = button == MouseButton.Right ? T.Secondary : T.Primary, b = button == MouseButton.Right ? T.Primary : T.Secondary;
+            if (T.GradientToTransparent) b = Px.WithAlpha(a, 0);
+            return grad.Draw(start, GradientEnd(), T.GradientRadial, a, b, T.GradientOpacity);
+        }
+
+        // ---- v1.2: free transform
+        public bool Transforming { get { return xf != null; } }
+        public TransformOp Transform { get { return xf; } }
+        void FireTransform() { var h = TransformChanged; if (h != null) h(); }
+        // starts a free transform of the selected pixels / the layer (or of the selection outline only); false = nothing to transform
+        public bool StartTransform(bool outlineOnly)
+        {
+            if (Doc == null || drag != null) return false;
+            if (xf != null) return true;
+            CommitText();
+            var t = TransformOp.Start(Doc, outlineOnly);
+            if (t == null) { Flash(outlineOnly ? "Select something first - this turns and scales the selection's outline." : "Nothing to transform - this layer is empty."); return false; }
+            xf = t; Doc.FireStructure(); UpdateCursor(); View.InvalidateVisual(); FireTransform();
+            return true;
+        }
+        public UndoEntry ApplyTransform()
+        {
+            if (xf == null || drag == "xform") return null;
+            var t = xf; xf = null;
+            var e = t.Apply();
+            UpdateCursor(); View.InvalidateVisual(); FireTransform();
+            if (e != null) Done();
+            return e;
+        }
+        public void CancelTransform()
+        {
+            if (xf == null) return;
+            var t = xf; xf = null; if (drag == "xform") { drag = null; if (IsMouseCaptured) ReleaseMouseCapture(); }
+            t.Cancel(); UpdateCursor(); View.InvalidateVisual(); FireTransform();
+        }
+        // typed values from the options bar (null = leave as it is): width / height in % of the original, angle in degrees
+        public void SetTransform(double? widthPct, double? heightPct, double? angleDeg)
+        {
+            if (xf == null) return;
+            if (widthPct.HasValue) xf.Sx = Math.Max(1.0 / xf.Src.W, widthPct.Value / 100);
+            if (heightPct.HasValue) xf.Sy = Math.Max(1.0 / xf.Src.H, heightPct.Value / 100);
+            if (angleDeg.HasValue) xf.Angle = angleDeg.Value * Math.PI / 180;
+            Doc.Touch(xf.Preview()); View.InvalidateVisual(); FireTransform();
+        }
+        const double RotateKnob = 26;   // DIP from the top edge's middle to the rotate knob
+        Point RotateKnobDip()
+        {
+            var top = View.ToDip(xf.At(0, -1)); var c = View.ToDip(new Point(xf.Cx, xf.Cy)); var dir = top - c;
+            if (dir.Length < 1e-6) dir = new Vector(0, -1); dir.Normalize(); return top + dir * RotateKnob;
+        }
+        static readonly int[][] Handles = { new[] { -1, -1 }, new[] { 0, -1 }, new[] { 1, -1 }, new[] { 1, 0 }, new[] { 1, 1 }, new[] { 0, 1 }, new[] { -1, 1 }, new[] { -1, 0 } };
+        string HitTransform(Point img, out int ux, out int uy)
+        {
+            ux = uy = 0; var dip = View.ToDip(img);
+            if ((dip - RotateKnobDip()).Length <= 9) return "rotate";
+            foreach (var h in Handles) if ((dip - View.ToDip(xf.At(h[0], h[1]))).Length <= 7) { ux = h[0]; uy = h[1]; return "scale"; }
+            return xf.Inside(img) ? "move" : "rotate";
+        }
+        Cursor TransformCursor(Point img)
+        {
+            int ux, uy; var m = HitTransform(img, out ux, out uy);
+            if (m == "move") return Cursors.SizeAll;
+            if (m == "rotate") return Cursors.Cross;
+            // the handle's direction on screen, turned with the box
+            double a = Math.Atan2(uy, ux) + xf.Angle; int o = ((int)Math.Round(a / (Math.PI / 4)) % 4 + 4) % 4;
+            return o == 0 ? Cursors.SizeWE : o == 1 ? Cursors.SizeNWSE : o == 2 ? Cursors.SizeNS : Cursors.SizeNESW;
+        }
+        void TransformDrag()
+        {
+            switch (xfMode)
+            {
+                case "move": xf.Cx = xfCx0 + Math.Round(cur.X - start.X); xf.Cy = xfCy0 + Math.Round(cur.Y - start.Y); break;
+                case "rotate":
+                    {
+                        double a1 = Math.Atan2(start.Y - xfCy0, start.X - xfCx0), a2 = Math.Atan2(cur.Y - xfCy0, cur.X - xfCx0);
+                        double a = xfA0 + (a2 - a1);
+                        if (shift) a = Math.Round(a / (Math.PI / 12)) * (Math.PI / 12);   // Shift: 15 degree steps
+                        a = Math.IEEERemainder(a, Math.PI * 2); if (Math.Abs(a) < 1e-9) a = 0;
+                        xf.Angle = a; break;
+                    }
+                case "scale":
+                    {
+                        // in the box's own frame (as it was when the drag started); the opposite side stays put (Alt: the centre does)
+                        double c = Math.Cos(xfA0), s = Math.Sin(xfA0), px = cur.X - xfCx0, py = cur.Y - xfCy0;
+                        double lx = px * c + py * s, ly = -px * s + py * c;
+                        double hw = xf.Src.W * xfSx0 / 2, hh = xf.Src.H * xfSy0 / 2, nw = hw * 2, nh = hh * 2;
+                        if (xfUx != 0) nw = alt ? 2 * lx * xfUx : lx * xfUx + hw;
+                        if (xfUy != 0) nh = alt ? 2 * ly * xfUy : ly * xfUy + hh;
+                        nw = Math.Max(1, nw); nh = Math.Max(1, nh);
+                        if (shift)   // Shift keeps the width : height ratio
+                        {
+                            if (xfUx != 0 && xfUy != 0) { double k = Math.Max(nw / (2 * hw), nh / (2 * hh)); nw = 2 * hw * k; nh = 2 * hh * k; }
+                            else if (xfUx != 0) nh = 2 * hh * nw / (2 * hw);
+                            else nw = 2 * hw * nh / (2 * hh);
+                        }
+                        nw = Math.Max(1, Math.Round(nw)); nh = Math.Max(1, Math.Round(nh));
+                        double lcx = 0, lcy = 0;
+                        if (!alt) { if (xfUx != 0) lcx = xfUx * (nw / 2 - hw); if (xfUy != 0) lcy = xfUy * (nh / 2 - hh); }
+                        xf.Cx = xfCx0 + lcx * c - lcy * s; xf.Cy = xfCy0 + lcx * s + lcy * c;
+                        xf.Sx = nw / xf.Src.W; xf.Sy = nh / xf.Src.H; break;
+                    }
+            }
+        }
+        // arrow keys: the free transform moves; otherwise the move tool nudges the selected pixels (or the outline). Presses in a
+        // row become one undo step.
+        public void Nudge(int dx, int dy)
+        {
+            if (Doc == null || drag != null) return;
+            if (xf != null) { xf.Cx += dx; xf.Cy += dy; Doc.Touch(xf.Preview()); View.InvalidateVisual(); FireTransform(); return; }
+            if (T.Tool != "move") return;
+            UndoEntry e = null; var h = Doc.History;
+            if (T.MoveOutline)
+            {
+                if (Doc.Sel == null) return;
+                var was = h.LastDone; Doc.SetSelection(Doc.Sel.Offset(dx, dy), "Nudge selection outline");
+                if (h.LastDone != was) e = h.LastDone;
+            }
+            else
+            {
+                var m = new Ops.MoveOp(Doc) { Name = "Nudge" }; var r = m.To(dx, dy); e = m.End();
+                Doc.Touch(r); Doc.FireStructure();
+            }
+            if (e == null) return;
+            if (lastNudge != null && h.Position >= 2 && h.Position == h.Total && h.Step(h.Position - 2) == lastNudge && lastNudge.Name == e.Name) e = h.MergeLastTwo(e.Name) ?? e;
+            lastNudge = e; Done();
+        }
         void Used(uint c) { if (ColorUsed != null) ColorUsed(c); }
         void Flash(string msg) { var c = Controller.Current; if (c != null) c.Flash("circle-info", msg, 3); }
 
@@ -254,6 +458,8 @@ namespace HallowPaint
             int l = (int)Math.Round(Math.Min(x0, x1)), t = (int)Math.Round(Math.Min(y0, y1)), r = (int)Math.Round(Math.Max(x0, x1)), b = (int)Math.Round(Math.Max(y0, y1));
             return PxRect.LTRB(l, t, r, b);
         }
+        // v1.2: the selection tools' Feather setting softens a new selection's edge
+        Selection Feathered(Selection s) { if (T.Feather <= 0 || s == null || s.IsEmpty) return s; return SelectOps.Feather(s, T.Feather) ?? s; }
         Point LineEnd()
         {
             if (!shift) return cur;
@@ -269,8 +475,8 @@ namespace HallowPaint
             {
                 var b = Box();
                 if (b.W < 1 || b.H < 1) { if (ModeNow() == SelMode.Replace) Doc.SetSelection(null, "Deselect"); return; }
-                var s = tool == "rect-select" ? Selection.Rect(Doc.W, Doc.H, b) : Selection.Ellipse(Doc.W, Doc.H, b);
-                Doc.SetSelection(Selection.Combine(Doc.Sel, s, ModeNow()), tool == "rect-select" ? "Rectangle select" : "Ellipse select");
+                var s = tool == "rect-select" ? Selection.Rect(Doc.W, Doc.H, b) : Selection.Ellipse(Doc.W, Doc.H, b, T.SelSmooth);
+                Doc.SetSelection(Selection.Combine(Doc.Sel, Feathered(s), ModeNow()), tool == "rect-select" ? "Rectangle select" : "Ellipse select");
                 return;
             }
             if (tool == "line" || tool == "arrow")
@@ -323,18 +529,44 @@ namespace HallowPaint
                 }
                 else if (drag == "shape") DrawShapePreview(dc, tool);
             }
+            if (drag == "gradient")
+            {
+                var a = View.ToDip(start); var b = View.ToDip(GradientEnd());
+                dc.DrawLine(Ant1, a, b); dc.DrawLine(Ant2, a, b);
+                var wp = MakePen(Colors.White, null);
+                foreach (var p in new[] { a, b }) { dc.DrawEllipse(null, Ant1, p, 5, 5); dc.DrawEllipse(null, wp, p, 4, 4); }
+            }
+            if (xf != null) DrawTransform(dc);
             if (tool == "clone" && cloneSrc.HasValue)
             {
                 var p = View.ToDip(stroke != null ? new Point(cur.X + stroke.CloneDx, cur.Y + stroke.CloneDy) : cloneSrc.Value);
                 var pen = MakePen(Colors.White, null); dc.DrawEllipse(null, Ant1, p, 7, 7); dc.DrawEllipse(null, pen, p, 6, 6);
                 dc.DrawLine(Ant1, new Point(p.X - 11, p.Y), new Point(p.X + 11, p.Y)); dc.DrawLine(Ant1, new Point(p.X, p.Y - 11), new Point(p.X, p.Y + 11));
             }
-            if (mouseImg.HasValue && ToolInfo.Get(tool).IsBrushLike && !spaceDown && drag != "pan")
+            if (mouseImg.HasValue && ToolInfo.Get(tool).IsBrushLike && !spaceDown && drag != "pan" && xf == null)
             {
                 double r = Math.Max(1.5, View.ImageToDip(T.Brush.Size / 2));
                 var c = View.ToDip(mouseImg.Value);
                 dc.DrawEllipse(null, Ant1, c, r + 0.5, r + 0.5); dc.DrawEllipse(null, MakePen(Colors.White, null), c, r - 0.5 < 0.5 ? 0.5 : r - 0.5, r - 0.5 < 0.5 ? 0.5 : r - 0.5);
                 if (r < 4) { dc.DrawLine(Ant1, new Point(c.X - 6, c.Y), new Point(c.X + 6, c.Y)); dc.DrawLine(Ant1, new Point(c.X, c.Y - 6), new Point(c.X, c.Y + 6)); }
+            }
+        }
+        // the free transform's box: the outline, eight square handles and the rotate knob above the top edge
+        static readonly Brush HandleFill = MakeBrush(Colors.White), HandleLine = MakeBrush(Color.FromRgb(0x22, 0x22, 0x22));
+        static Brush MakeBrush(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+        void DrawTransform(DrawingContext dc)
+        {
+            var pts = xf.Corners.Select(View.ToDip).ToList();
+            var g = new StreamGeometry(); using (var c = g.Open()) { c.BeginFigure(pts[0], false, true); c.PolyLineTo(pts.Skip(1).ToList(), true, false); }
+            g.Freeze(); dc.DrawGeometry(null, Ant1, g); dc.DrawGeometry(null, Ant2, g);
+            var pen = new Pen(HandleLine, 1); pen.Freeze();
+            var top = View.ToDip(xf.At(0, -1)); var knob = RotateKnobDip();
+            dc.DrawLine(pen, top, knob);
+            dc.DrawEllipse(HandleFill, pen, knob, 5, 5);
+            foreach (var h in Handles)
+            {
+                var p = View.ToDip(xf.At(h[0], h[1]));
+                dc.DrawRectangle(HandleFill, pen, new Rect(Math.Round(p.X) - 3.5, Math.Round(p.Y) - 3.5, 8, 8));
             }
         }
         void DrawShapePreview(DrawingContext dc, string tool)

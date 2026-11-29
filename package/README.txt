@@ -5,22 +5,32 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.3
+- Free transform (Ctrl+T): scale and turn the selection or layer with handles on the canvas (Shift keeps the ratio / snaps to
+  15 degrees), Enter applies, Esc cancels, arrow keys nudge. Ctrl+Alt+T transforms just the selection outline.
+- Soft selections: smooth ellipse / lasso edges, feather, and a Select menu with colour range, grow, shrink, border, feather.
+  Move just the outline, and the marching ants march.
+- Gradient tool (G), smudge (R) and recolour (C) tools; brush spacing, scatter and pen pressure to opacity (the "..." button).
+- History panel beside Layers (click a step to go back or forward) and Edit > Fade last step.
+
 WHAT IT DOES
 - Layers: add, delete, duplicate, reorder, merge down, hide, opacity, blend modes (normal, multiply, screen, overlay).
-- Tools: brush (size, hardness, opacity, pen pressure), pencil, eraser, fill with tolerance, line, arrow, rectangle and ellipse
-  (outline / fill / both), text (font, size, colour - editable until you commit it), selections (rectangle, ellipse, lasso,
-  magic wand with tolerance), move selection, crop to selection, colour picker, clone stamp, blur and pixelate brushes.
+- Tools: brush (size, hardness, opacity, pen pressure, spacing, scatter), pencil, eraser, fill with tolerance, gradient, line,
+  arrow, rectangle and ellipse (outline / fill / both), text (font, size, colour - editable until you commit it), selections
+  (rectangle, ellipse, lasso, magic wand, colour range - with soft edges), move selection or just its outline, free transform,
+  crop to selection, colour picker, clone stamp, blur, smudge, pixelate and recolour brushes.
 - Adjustments with a live preview: brightness / contrast, hue / saturation, levels, curves, invert, black and white, sharpen,
   Gaussian blur.
 - Resize (bicubic, keep aspect), canvas size, rotate, flip. Zoom with Ctrl+wheel (pixel grid from 800%), pan with space-drag.
-- Unlimited undo / redo (only limited by memory - Settings > Undo).
+- Unlimited undo / redo (only limited by memory - Settings > Undo), with a history panel.
 - Open and save PNG, JPEG, BMP, GIF, TIFF; export icons (.ico, 16 to 256 px); keep layers in .hpaint files.
 - Paste a screenshot as a new layer (Ctrl+V) or as a new picture (Ctrl+Alt+V). Drag pictures in.
 - Big pictures (8K) stay smooth: only what's on screen is drawn, and a brush stroke only redraws what it touched.
 
 KEYS (like Paint.NET)
   B brush  P pencil  E eraser  F fill  S select (again = ellipse, lasso)  W magic wand  M move  O line / arrow
-  U rectangle / ellipse  T text  K colour picker  L clone stamp  R blur / pixelate   [ ] brush size   X swap colours
+  U rectangle / ellipse  T text  K colour picker  L clone stamp  R blur / smudge / pixelate  G gradient  C recolour
+  [ ] brush size   X swap colours   Ctrl+T free transform   arrow keys nudge (Shift = 10 px)
   Ctrl+Z / Ctrl+Y undo / redo   Ctrl+C / X / V   Ctrl+A select all   Ctrl+D deselect   Ctrl+Shift+X crop to selection
   Ctrl+R resize   Ctrl+0 fit   Ctrl+1 100%   F1 all shortcuts
 

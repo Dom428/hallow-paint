@@ -11,7 +11,7 @@ using System.Windows.Media.Imaging;
 
 namespace HallowPaint
 {
-    public enum StrokeKind { Brush, Eraser, Clone, Blur, Pixelate }
+    public enum StrokeKind { Brush, Eraser, Clone, Blur, Pixelate, Smudge, Recolor }
 
     public class BrushSettings
     {
@@ -22,6 +22,11 @@ namespace HallowPaint
         public bool PressureSize = true;  // a pen's pressure scales the size (mice always draw at full size)
         public bool PressureOpacity;
         public int Strength = 6;          // blur radius / pixelate block size
+        public double Spacing = 0.15;     // v1.2: the distance between dabs, as a share of the diameter
+        public double Scatter;            // v1.2: dabs land up to this share of the diameter away from the line
+        public double Smudge = 0.5;       // v1.2: smudge strength 0..1 (how much colour the brush drags along)
+        public int Tolerance = 76;        // v1.2: recolour - how different (0..255) a colour can be and still be replaced
+        public BrushSettings Copy() { return (BrushSettings)MemberwiseClone(); }
     }
 
     // one stroke of a round-tipped tool. Coverage builds up to the maximum of the dabs (not the sum), so a 50% brush stays 50% where
@@ -31,7 +36,10 @@ namespace HallowPaint
         readonly Document doc; readonly Surface s; readonly TileBackup bk; readonly byte[] cov; readonly Selection sel;
         public readonly StrokeKind Kind; public readonly BrushSettings B; public readonly uint Color;
         public int CloneDx, CloneDy;       // clone: the source is this far from the brush
+        public uint Target;                // recolour: the colour being replaced
         Point last; double lastP, carry; bool begun;
+        readonly Random scatter = new Random(1207);   // fixed seed: the same stroke scatters the same way (tests)
+        uint[] pick; int pickN;            // smudge: the colour the brush carries (brush-sized, centred on the dab)
         public PxRect Dirty;               // everything changed so far
         readonly Dictionary<long, uint> blocks = new Dictionary<long, uint>();   // pixelate: block averages (from the untouched pixels)
 
@@ -48,7 +56,16 @@ namespace HallowPaint
         public PxRect Begin(Point p, double pressure)
         {
             begun = true; last = p; lastP = pressure; carry = 0;
-            Dab(p.X, p.Y, pressure); return Dirty;
+            Scattered(p.X, p.Y, pressure); return Dirty;
+        }
+        PxRect Scattered(double x, double y, double pressure)
+        {
+            if (B.Scatter > 0)
+            {
+                double r = RadiusAt(pressure) * 2 * B.Scatter * Math.Sqrt(scatter.NextDouble()), a = scatter.NextDouble() * Math.PI * 2;
+                x += Math.Cos(a) * r; y += Math.Sin(a) * r;
+            }
+            return Dab(x, y, pressure);
         }
         // the pixels changed by this move
         public PxRect MoveTo(Point p, double pressure)
@@ -60,12 +77,12 @@ namespace HallowPaint
             while (true)
             {
                 double pr = lastP + (pressure - lastP) * (dist <= 0 ? 1 : Math.Min(1, t / dist));
-                double step = Math.Max(1.0, RadiusAt(pr) * 2 * 0.15);
+                double step = Math.Max(1.0, RadiusAt(pr) * 2 * Math.Max(0.01, B.Spacing));
                 double need = step - carry;
                 if (t + need > dist) { carry += dist - t; break; }
                 t += need; carry = 0;
                 double k = dist <= 0 ? 1 : t / dist;
-                changed = changed.Union(Dab(last.X + dx * k, last.Y + dy * k, lastP + (pressure - lastP) * k));
+                changed = changed.Union(Scattered(last.X + dx * k, last.Y + dy * k, lastP + (pressure - lastP) * k));
             }
             last = p; lastP = pressure;
             return changed;
@@ -81,6 +98,9 @@ namespace HallowPaint
             bk.Ensure(Kind == StrokeKind.Clone ? box.Union(new PxRect(box.X + CloneDx, box.Y + CloneDy, box.W, box.H)) : box);
             double soft = B.Antialias ? Math.Max(1.0, r * (1 - B.Hardness)) : 1;
             int W = s.W;
+            int icx = (int)Math.Floor(cx), icy = (int)Math.Floor(cy);
+            if (Kind == StrokeKind.Smudge && pick == null) PickUp(icx, icy);
+            int k255 = (int)Math.Round(Math.Max(0, Math.Min(1, B.Smudge)) * op255);
             for (int y = box.Y; y < box.Bottom; y++)
             {
                 double ddy = y + 0.5 - cy;
@@ -93,14 +113,36 @@ namespace HallowPaint
                     int ia = (int)(a * 255 + 0.5); if (ia == 0) continue;
                     int i = y * W + x;
                     if (sel != null && sel.M[i] == 0) continue;
+                    if (Kind == StrokeKind.Smudge) { SmudgePixel(x, y, i, icx, icy, sel == null ? ia : Px.Div255(ia * sel.M[i]), k255); continue; }
                     if (ia <= cov[i]) continue;
                     cov[i] = (byte)ia;
                     int eff = Px.Div255(ia * op255);
+                    if (sel != null) eff = Px.Div255(eff * sel.M[i]);   // partly selected pixels get part of the paint
                     s.P[i] = Mix(x, y, bk.Orig(x, y), eff);
                 }
             }
             Dirty = Dirty.Union(box);
             return box;
+        }
+        // smudge: the brush carries colour - each dab mixes what it carries into the picture, then picks up some of the picture
+        void PickUp(int icx, int icy)
+        {
+            pickN = (int)Math.Ceiling(B.Size) + 5; pick = new uint[pickN * pickN]; int h = pickN / 2;
+            for (int j = 0; j < pickN; j++)
+                for (int i = 0; i < pickN; i++)
+                {
+                    int x = icx - h + i, y = icy - h + j;
+                    pick[j * pickN + i] = x < 0 || y < 0 || x >= s.W || y >= s.H ? 0 : s.P[y * s.W + x];
+                }
+        }
+        void SmudgePixel(int x, int y, int i, int icx, int icy, int a, int k255)
+        {
+            int h = pickN / 2, lx = x - icx + h, ly = y - icy + h;
+            if (lx < 0 || ly < 0 || lx >= pickN || ly >= pickN) return;
+            int j = ly * pickN + lx; uint cur = s.P[i], carried = pick[j];
+            uint o = Px.Lerp(cur, carried, Px.Div255(a * k255));
+            s.P[i] = o;
+            pick[j] = Px.Lerp(carried, cur, Px.Div255(a * (255 - k255)));
         }
         uint Mix(int x, int y, uint orig, int eff)
         {
@@ -115,8 +157,21 @@ namespace HallowPaint
                         return Px.Lerp(orig, bk.Orig(sx, sy), eff);
                     }
                 case StrokeKind.Blur: return Px.Lerp(orig, BoxAt(x, y, Math.Max(1, B.Strength)), eff);
+                case StrokeKind.Recolor: return Recolor(orig, Target, Color, B.Tolerance, eff);
                 default: return Px.Lerp(orig, BlockAt(x, y, Math.Max(2, B.Strength)), eff);
             }
+        }
+        // recolour: a pixel close to the target colour takes the new colour, keeping its own light and shade (the difference from the
+        // target is carried over) and its alpha. The closer it is, the more it changes, so anti-aliased edges blend.
+        public static uint Recolor(uint orig, uint target, uint color, int tol, int eff)
+        {
+            if ((orig >> 24) == 0) return orig;
+            int d = Math.Max(Math.Abs(Px.R(orig) - Px.R(target)), Math.Max(Math.Abs(Px.G(orig) - Px.G(target)), Math.Abs(Px.B(orig) - Px.B(target))));
+            if (d > tol) return orig;
+            int inner = tol * 2 / 3, w = d <= inner ? 255 : (255 * (tol + 1 - d)) / (tol + 1 - inner);   // fades out over the last third
+            Func<int, int, int, int> ch = (o, t, c) => Math.Max(0, Math.Min(255, c + o - t));
+            uint rep = Px.Argb(Px.A(orig), ch(Px.R(orig), Px.R(target), Px.R(color)), ch(Px.G(orig), Px.G(target), Px.G(color)), ch(Px.B(orig), Px.B(target), Px.B(color)));
+            return Px.Lerp(orig, rep, Px.Div255(eff * w));
         }
         // the average of the untouched pixels around (x, y), premultiplied
         uint BoxAt(int x, int y, int rad)
@@ -163,7 +218,11 @@ namespace HallowPaint
     {
         public static string StrokeName(StrokeKind k)
         {
-            switch (k) { case StrokeKind.Eraser: return "Eraser"; case StrokeKind.Clone: return "Clone stamp"; case StrokeKind.Blur: return "Blur brush"; case StrokeKind.Pixelate: return "Pixelate brush"; default: return "Brush"; }
+            switch (k)
+            {
+                case StrokeKind.Eraser: return "Eraser"; case StrokeKind.Clone: return "Clone stamp"; case StrokeKind.Blur: return "Blur brush"; case StrokeKind.Pixelate: return "Pixelate brush";
+                case StrokeKind.Smudge: return "Smudge"; case StrokeKind.Recolor: return "Recolour"; default: return "Brush";
+            }
         }
         // whole pixel positions (the pixel a point falls in)
         public static int Fl(double v) { return (int)Math.Floor(v); }
@@ -191,7 +250,10 @@ namespace HallowPaint
             {
                 if (x < 0 || y < 0 || x >= s.W || y >= s.H) return;
                 if (sel != null && !sel.In(x, y)) return;
-                var r = new PxRect(x, y, 1, 1); bk.Ensure(r); s.P[y * s.W + x] = color; changed = changed.Union(r); Dirty = Dirty.Union(r);
+                var r = new PxRect(x, y, 1, 1); bk.Ensure(r);
+                int m = Selection.At(sel, y * s.W + x);
+                s.P[y * s.W + x] = m == 255 ? color : Px.Lerp(bk.Orig(x, y), color, m);
+                changed = changed.Union(r); Dirty = Dirty.Union(r);
             }
             public UndoEntry End()
             {
@@ -260,7 +322,8 @@ namespace HallowPaint
                 for (int xx = bounds.X; xx < bounds.Right; xx++)
                 {
                     int i = yy * d.W + xx; if (m[i] == 0 || (sel != null && sel.M[i] == 0)) continue;
-                    s.P[i] = color;
+                    int k = Selection.At(sel, i);
+                    s.P[i] = k == 255 ? color : Px.Lerp(s.P[i], color, k);
                 }
             return Finish(d, bk, "Fill", bounds);
         }
@@ -290,7 +353,11 @@ namespace HallowPaint
         {
             var s = d.ActiveLayer.S; var sel = d.Sel; var r = sel == null ? d.Bounds : sel.Bounds; if (r.IsEmpty) return null;
             var bk = new TileBackup(s); bk.Ensure(r);
-            for (int y = r.Y; y < r.Bottom; y++) for (int x = r.X; x < r.Right; x++) { int i = y * d.W + x; if (sel == null || sel.M[i] != 0) s.P[i] = color; }
+            for (int y = r.Y; y < r.Bottom; y++) for (int x = r.X; x < r.Right; x++)
+                {
+                    int i = y * d.W + x, k = Selection.At(sel, i); if (k == 0) continue;
+                    s.P[i] = k == 255 ? color : Px.Lerp(s.P[i], color, k);
+                }
             return Finish(d, bk, name, r);
         }
 
@@ -318,7 +385,7 @@ namespace HallowPaint
                     int ix = r.X + x, iy = r.Y + y, i = iy * d.W + ix;
                     if (sel != null && sel.M[i] == 0) continue;
                     uint straight = a == 255 ? p : Px.Argb(a, Math.Min(255, (Px.R(p) * 255 + a / 2) / a), Math.Min(255, (Px.G(p) * 255 + a / 2) / a), Math.Min(255, (Px.B(p) * 255 + a / 2) / a));
-                    s.P[i] = Px.Over(s.P[i], straight, 255, BlendMode.Normal);
+                    s.P[i] = Px.Over(s.P[i], straight, Selection.At(sel, i), BlendMode.Normal);
                 }
             return Finish(d, bk, name, r);
         }
@@ -386,7 +453,7 @@ namespace HallowPaint
                     else if (!inner) c = outline;
                     else if (style == ShapeStyle.Both) c = fill;
                     else continue;
-                    s.P[i] = Px.Over(s.P[i], c, 255, BlendMode.Normal);
+                    s.P[i] = Px.Over(s.P[i], c, Selection.At(sel, i), BlendMode.Normal);
                 }
             return Finish(d, bk, "Ellipse", r);
         }
@@ -421,10 +488,13 @@ namespace HallowPaint
                 doc = d; s = d.ActiveLayer.S; bk = new TileBackup(s); sel0 = d.Sel;
                 src = sel0 == null ? d.Bounds : sel0.Bounds;
                 lifted = s.CopyRect(src); bk.Ensure(src);
-                if (sel0 != null) for (int y = 0; y < src.H; y++) for (int x = 0; x < src.W; x++) if (sel0.M[(src.Y + y) * d.W + src.X + x] == 0) lifted[y * src.W + x] = 0;
+                if (sel0 != null) for (int y = 0; y < src.H; y++) for (int x = 0; x < src.W; x++) { int m = sel0.M[(src.Y + y) * d.W + src.X + x]; if (m < 255) lifted[y * src.W + x] = Lift(lifted[y * src.W + x], m); }
                 lastDest = src;
             }
-            bool InSel(int x, int y) { return sel0 == null || sel0.M[y * doc.W + x] != 0; }
+            // a partly selected pixel: that share of it moves, the rest stays behind
+            public static uint Lift(uint c, int m) { return m == 0 ? 0 : m == 255 ? c : Px.WithAlpha(c, Px.Div255(Px.A(c) * m)); }
+            public static uint Leave(uint c, int m) { return m == 255 ? 0 : m == 0 ? c : Px.WithAlpha(c, Px.Div255(Px.A(c) * (255 - m))); }
+            public string Name = "Move selection";
             // the pixels to redraw
             public PxRect To(int dx, int dy)
             {
@@ -432,7 +502,7 @@ namespace HallowPaint
                 var dest = new PxRect(src.X + dx, src.Y + dy, src.W, src.H).Intersect(s.Bounds);
                 bk.Ensure(dest);
                 bk.RestoreAll();
-                for (int y = src.Y; y < src.Bottom; y++) for (int x = src.X; x < src.Right; x++) if (InSel(x, y)) s.P[y * s.W + x] = 0;
+                for (int y = src.Y; y < src.Bottom; y++) for (int x = src.X; x < src.Right; x++) { int i = y * s.W + x; s.P[i] = Leave(s.P[i], Selection.At(sel0, i)); }
                 for (int y = 0; y < src.H; y++)
                 {
                     int ty = src.Y + y + dy; if (ty < 0 || ty >= s.H) continue;
@@ -448,11 +518,55 @@ namespace HallowPaint
             public UndoEntry End()
             {
                 if (Dx == 0 && Dy == 0) { bk.RestoreAll(); return null; }
-                var e = new UndoEntry { Name = "Move selection", Patches = bk.ChangedPatches(), Dirty = src.Union(lastDest) };
+                var e = new UndoEntry { Name = Name, Patches = bk.ChangedPatches(), Dirty = src.Union(lastDest) };
                 if (sel0 != null) { e.HasSel = true; e.SelBefore = sel0; e.SelAfter = sel0.Offset(Dx, Dy); doc.Sel = e.SelAfter.IsEmpty ? null : e.SelAfter; e.SelAfter = doc.Sel; }
                 doc.History.Push(e); return e;
             }
             public void Cancel() { bk.RestoreAll(); }
+        }
+
+        // ---- v1.2: gradient - linear (along the drag) or radial (from the start outwards), colour to colour or to transparent,
+        // blended over the layer inside the selection. Draw() can run again and again while dragging (it starts from the pixels before).
+        public class GradientOp
+        {
+            readonly Document doc; readonly Surface s; readonly TileBackup bk; readonly Selection sel; public readonly PxRect Area;
+            public GradientOp(Document d) { doc = d; s = d.ActiveLayer.S; bk = new TileBackup(s); sel = d.Sel; Area = sel == null ? d.Bounds : sel.Bounds; }
+            public bool Drawn;
+            public PxRect Draw(Point a, Point b, bool radial, uint c1, uint c2, double opacity)
+            {
+                if (Area.IsEmpty) return new PxRect();
+                bk.Ensure(Area); bk.RestoreAll(); Drawn = false;
+                double vx = b.X - a.X, vy = b.Y - a.Y, len2 = vx * vx + vy * vy;
+                if (len2 < 0.25) return Area;   // a click, not a drag: nothing yet
+                double len = Math.Sqrt(len2); int op = (int)Math.Round(Math.Max(0, Math.Min(1, opacity)) * 255);
+                // the 256 colours along the way, mixed premultiplied (no dark fringe going to transparent)
+                var lut = new uint[256]; for (int i = 0; i < 256; i++) lut[i] = Px.Lerp(c1, c2, i);
+                var r = Area; int W = s.W; var px = s.P; var m = sel;
+                Action<int> row = y =>
+                {
+                    double py = y + 0.5 - a.Y;
+                    for (int x = r.X; x < r.Right; x++)
+                    {
+                        int i = y * W + x, k = m == null ? 255 : m.M[i]; if (k == 0) continue;
+                        double pxx = x + 0.5 - a.X, t = radial ? Math.Sqrt(pxx * pxx + py * py) / len : (pxx * vx + py * vy) / len2;
+                        int ti = t <= 0 ? 0 : t >= 1 ? 255 : (int)(t * 255 + 0.5);
+                        px[i] = Px.Over(px[i], lut[ti], k == 255 ? op : Px.Div255(op * k), BlendMode.Normal);
+                    }
+                };
+                if (r.Area > 40000) System.Threading.Tasks.Parallel.For(r.Y, r.Bottom, row); else for (int y = r.Y; y < r.Bottom; y++) row(y);
+                Drawn = true; return Area;
+            }
+            public UndoEntry End()
+            {
+                if (!Drawn) { bk.RestoreAll(); return null; }
+                var p = bk.ChangedPatches(); if (p.Count == 0) return null;
+                var e = new UndoEntry { Name = "Gradient", Patches = p, Dirty = Area }; doc.History.Push(e); return e;
+            }
+            public void Cancel() { bk.RestoreAll(); Drawn = false; }
+        }
+        public static UndoEntry Gradient(Document d, Point a, Point b, bool radial, uint c1, uint c2, double opacity)
+        {
+            var g = new GradientOp(d); var r = g.Draw(a, b, radial, c1, c2, opacity); var e = g.End(); d.Touch(r); return e;
         }
     }
 }

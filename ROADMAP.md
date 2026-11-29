@@ -1,6 +1,14 @@
 # Hallow Paint roadmap
 
-## 1.1 (this release)
+## 1.3 (this release - the 1.2 list and most of the 1.3 list together)
+Selections and transforms: feathered / anti-aliased selection edges (smooth ellipse and lasso, a Feather setting, Select >
+Feather); select by colour range; grow / shrink / border; free transform of a selection or layer (on-canvas handles to scale and
+rotate, bicubic resampling, typed width / height / angle, Enter / Esc) and of the selection outline alone; arrow keys nudge;
+"move selection outline only"; marching ants that animate.
+Painting: gradient tool (linear / radial, colour to colour or to transparent); brush spacing and scatter; pressure to opacity in
+the UI; a smudge tool; a recolour tool; history panel (click a step to go back or forward); Edit > Fade last step.
+
+## 1.1
 A cleaner, calmer look matching Hallow Hub: borderless panels, quiet tool buttons with the accent only on the picked tool,
 quiet toggles, calmer menus and dialogs, slim scroll bars, one zoom menu (zoom in / out, fit, actual pixels, presets).
 
@@ -11,17 +19,9 @@ bicubic resize, canvas size, rotate / flip, zoom + pixel grid + rulers, unlimite
 clipboard paste as layer / new picture, PNG / JPEG / BMP / GIF / TIFF / ICO / .hpaint, recent files, drag and drop, family pipe,
 status.json, recovery on quit, crash reports, updater, per-monitor DPI.
 
-## 1.2 - selections and transforms
-- Feathered / anti-aliased selection edges; select by colour range; grow / shrink / border selection.
-- Free transform of a selection or layer (scale, rotate with bicubic resampling, handles on the canvas); arrow keys nudge.
-- "Move selection outline only" mode.
-- Marching ants that animate (today they're static black / white).
-
-## 1.3 - painting
-- Gradient tool (linear / radial, colour to colour or to transparent).
-- Brush spacing / scatter / tilt; pressure to opacity in the UI (the setting exists); a smudge tool; recolor tool.
+## Left from the 1.3 painting list
+- Brush tilt (a pen's tilt shaping the dab).
 - Multithreaded flood fill / magic wand for 8K+ pictures (today ~0.4-0.5 s).
-- History panel (click a step to go back), "Fade last step".
 
 ## 1.4 - layers and effects
 - More blend modes (darken, lighten, color dodge / burn, difference, hue / saturation / color / luminosity).
@@ -35,3 +35,4 @@ status.json, recovery on quit, crash reports, updater, per-monitor DPI.
 - Hallow Capture integration both ways: Capture's "Edit in Hallow Paint" (Paint side is done - see README) and Paint's
   "Paste last capture".
 - Text on a path, editable text layers.
+- Skew / perspective / warp in the free transform; multi-stop gradients; saved selections.

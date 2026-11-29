@@ -225,7 +225,11 @@ namespace HallowPaint
         public static void Mask(uint[] adjusted, uint[] original, PxRect r, Selection sel)
         {
             if (sel == null) return;
-            for (int y = 0; y < r.H; y++) for (int x = 0; x < r.W; x++) if (sel.M[(r.Y + y) * sel.W + r.X + x] == 0) adjusted[y * r.W + x] = original[y * r.W + x];
+            for (int y = 0; y < r.H; y++) for (int x = 0; x < r.W; x++)
+                {
+                    int m = sel.M[(r.Y + y) * sel.W + r.X + x], i = y * r.W + x;   // v1.2: partly selected pixels get part of the change
+                    if (m == 0) adjusted[i] = original[i]; else if (m < 255) adjusted[i] = Px.Lerp(original[i], adjusted[i], m);
+                }
         }
 
         // one-shot adjustment (no dialog): the active layer, inside the selection, as one undo step
@@ -267,7 +271,7 @@ namespace HallowPaint
             return list;
         }
         // Catmull-Rom (a = -0.5)
-        static double Cubic(double x)
+        public static double Cubic(double x)
         {
             x = Math.Abs(x); const double a = -0.5;
             if (x <= 1) return (a + 2) * x * x * x - (a + 3) * x * x + 1;
@@ -385,7 +389,7 @@ namespace HallowPaint
             var news = d.Layers.Select(l =>
             {
                 var o = new Surface(r.W, r.H, l.S.CopyRect(r));
-                if (!sel.IsRect) for (int y = 0; y < r.H; y++) for (int x = 0; x < r.W; x++) if (sel.M[(r.Y + y) * d.W + r.X + x] == 0) o.P[y * r.W + x] = 0;
+                if (!sel.IsRect) for (int y = 0; y < r.H; y++) for (int x = 0; x < r.W; x++) o.P[y * r.W + x] = Ops.MoveOp.Lift(o.P[y * r.W + x], sel.M[(r.Y + y) * d.W + r.X + x]);
                 return o;
             }).ToList();
             d.Structural("Crop to selection", () => { d.W = r.W; d.H = r.H; for (int i = 0; i < d.Layers.Count; i++) d.Layers[i].S = news[i]; d.Comp = new uint[r.W * r.H]; d.Sel = null; }, true);

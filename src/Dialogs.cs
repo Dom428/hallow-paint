@@ -434,4 +434,149 @@ namespace HallowPaint
         }
         public static Props Ask(Window owner, Layer l) { var d = new LayerDialog(owner, l); return d.ShowDialog() == true ? d.Result : null; }
     }
+
+    // a label, slider and number box in one row (the v1.2 dialogs)
+    public static class SliderField
+    {
+        public static UIElement Make(string label, double min, double max, double value, Action<double> changed, out Slider slider)
+        {
+            var g = new Grid { Margin = new Thickness(0, 5, 0, 5) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(118) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Res("Text") });
+            var sl = new Slider { Style = Ui.St("HFader"), Minimum = min, Maximum = max, Value = value, VerticalAlignment = VerticalAlignment.Center, Focusable = false };
+            var box = new TextBox { Style = Ui.St("NumBox"), Text = value.ToString(), Margin = new Thickness(10, 0, 0, 0) };
+            bool inner = false;
+            sl.ValueChanged += (s, e) => { if (inner) return; var v = Math.Round(sl.Value); inner = true; box.Text = v.ToString(); inner = false; changed(v); };
+            box.KeyDown += (s, e) => { if (e.Key != Key.Enter) return; double v; if (double.TryParse(box.Text, out v)) { v = Math.Max(min, Math.Min(max, v)); inner = true; sl.Value = v; box.Text = v.ToString(); inner = false; changed(v); } e.Handled = true; };
+            Grid.SetColumn(sl, 1); Grid.SetColumn(box, 2); g.Children.Add(sl); g.Children.Add(box);
+            slider = sl; return g;
+        }
+    }
+
+    // ---- v1.2: Select > Grow / Shrink / Border / Feather - one amount in px, shown live on the canvas
+    public class SelectAmountDialog : Dlg
+    {
+        readonly Document doc; readonly Selection orig; public readonly string Kind; public readonly TextBox Amount;
+        readonly DispatcherTimer soon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        bool committed;
+        public SelectAmountDialog(MainWindow w, string kind) : base(w, kind + " selection", 420)
+        {
+            doc = w.Doc; orig = doc.Sel; Kind = kind;
+            Body.Children.Add(Ui.Heading(kind + " selection"));
+            Body.Children.Add(Ui.Small(kind == "Grow" ? "Makes the selection bigger on every side. Corners come out round and the new edge is smooth."
+                : kind == "Shrink" ? "Makes the selection smaller on every side. Edges along the canvas border stay where they are."
+                : kind == "Border" ? "Selects a band along the selection's edge - half outside it, half inside."
+                : "Softens the edge, so changes fade out instead of stopping at a hard line."));
+            Body.Children.Add(new Border { Height = 8 });
+            Amount = NumField(kind == "Border" ? 8 : 4);
+            Body.Children.Add(Row(kind == "Border" ? "Width" : kind == "Feather" ? "Radius" : kind + " by", Amount, "px"));
+            Amount.TextChanged += (s, e) => { soon.Stop(); soon.Start(); };
+            soon.Tick += (s, e) => { soon.Stop(); Preview(); };
+            AddOkCancel("OK", () =>
+            {
+                soon.Stop(); var r = Result(); doc.Sel = orig; committed = true;
+                if (r != orig) doc.SetSelection(r, kind + " selection"); else doc.FireStructure();
+                return true;
+            });
+            Closed += (s, e) => { soon.Stop(); if (!committed) { doc.Sel = orig; doc.FireStructure(); } };
+            Loaded += (s, e) => { Amount.Focus(); Amount.SelectAll(); };
+            Preview();
+        }
+        public double Value { get { return Math.Max(0, Math.Min(500, Dbl(Amount, 0))); } }
+        public Selection Result()
+        {
+            double v = Value;
+            switch (Kind)
+            {
+                case "Grow": return SelectOps.Grow(orig, v);
+                case "Shrink": return SelectOps.Shrink(orig, v);
+                case "Border": return SelectOps.Border(orig, v);
+                default: return SelectOps.Feather(orig, v);
+            }
+        }
+        public void Preview() { doc.Sel = Result(); doc.FireStructure(); }
+        public static void Show(MainWindow w, string kind)
+        {
+            w.Host.Settle();
+            if (w.Doc.Sel == null) { w.C.Flash("circle-info", "Select something first.", 2.5); return; }
+            new SelectAmountDialog(w, kind).ShowDialog();
+        }
+    }
+
+    // ---- v1.2: Select > Colour range - every pixel near a colour, anywhere in the picture (soft edges optional), shown live
+    public class ColorRangeDialog : Dlg
+    {
+        readonly MainWindow win; readonly Document doc; readonly Selection orig;
+        public uint Color; public double Fuzz = 20; public bool Soft = true, SampleImage; public SelMode Mode = SelMode.Replace;
+        readonly Border swatch; readonly TextBlock info;
+        readonly DispatcherTimer soon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
+        bool committed;
+        public ColorRangeDialog(MainWindow w) : base(w, "Colour range", 440)
+        {
+            win = w; doc = w.Doc; orig = doc.Sel; Color = w.T.Primary; SampleImage = w.T.SampleImage;
+            Body.Children.Add(Ui.Heading("Select by colour range"));
+            Body.Children.Add(Ui.Small("Selects every pixel close to the colour, wherever it is in the picture. The canvas shows the selection as you go."));
+            Body.Children.Add(new Border { Height = 8 });
+            swatch = new Border { Width = 40, Height = 26, CornerRadius = new CornerRadius(6), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center };
+            var colRow = new StackPanel { Orientation = Orientation.Horizontal };
+            colRow.Children.Add(swatch);
+            var prim = Ui.GhostBtn("Primary", "Use the primary colour", () => { Color = win.T.Primary; Changed(); }); prim.Margin = new Thickness(8, 0, 0, 0);
+            var sec = Ui.GhostBtn("Secondary", "Use the secondary colour", () => { Color = win.T.Secondary; Changed(); });
+            var pick = Ui.GhostBtn("Choose...", "Pick any colour", () => { var c = ColorDialog.Ask(this, Color, "Colour range"); if (c.HasValue) { Color = c.Value; Changed(); } });
+            colRow.Children.Add(prim); colRow.Children.Add(sec); colRow.Children.Add(pick);
+            Body.Children.Add(Row("Colour", colRow, null));
+            Slider sl; Body.Children.Add(SliderField.Make("Fuzziness", 0, 100, Fuzz, v => { Fuzz = v; Changed(); }, out sl));
+            var sample = Combo(new[] { "Layer", "Image (all layers)" }, SampleImage ? 1 : 0, 190); sample.SelectionChanged += (s, e) => { SampleImage = sample.SelectedIndex == 1; Changed(); };
+            Body.Children.Add(Row("Sample", sample, null));
+            var mode = Combo(new[] { "Replace", "Add", "Subtract", "Intersect" }, 0, 190); mode.SelectionChanged += (s, e) => { Mode = (SelMode)Math.Max(0, mode.SelectedIndex); Changed(); };
+            Body.Children.Add(Row("Selection", mode, null));
+            Body.Children.Add(Ui.Switch("Soft edges (nearly matching colours are partly selected)", Soft, v => { Soft = v; Changed(); }));
+            info = Ui.Small(""); Body.Children.Add(info);
+            soon.Tick += (s, e) => { soon.Stop(); Preview(); };
+            AddOkCancel("Select", () =>
+            {
+                soon.Stop(); var r = Result(); doc.Sel = orig; committed = true;
+                doc.SetSelection(r, "Colour range"); doc.FireStructure(); return true;
+            });
+            Closed += (s, e) => { soon.Stop(); if (!committed) { doc.Sel = orig; doc.FireStructure(); } };
+            Preview();
+        }
+        void Changed() { soon.Stop(); soon.Start(); }
+        public Selection Result()
+        {
+            var px = SampleImage ? doc.Comp : doc.ActiveLayer.S.P;
+            var s = SelectOps.ColorRange(px, doc.W, doc.H, Color, Fuzz, Soft);
+            if (s == null) return Mode == SelMode.Replace || Mode == SelMode.Intersect ? null : orig;
+            return Selection.Combine(orig, s, Mode);
+        }
+        public void Preview()
+        {
+            swatch.Background = MainWindow.CheckeredColor(Color);
+            var r = Result(); doc.Sel = r; doc.FireStructure();
+            long n = 0; if (r != null) foreach (var b in r.M) if (b >= 128) n++;
+            info.Text = r == null ? "Nothing matches - try more fuzziness." : "Selects " + n.ToString("N0") + " pixels (" + Math.Round(100.0 * n / ((long)doc.W * doc.H), 1) + "% of the picture).";
+        }
+        public static void Show(MainWindow w) { w.Host.Settle(); new ColorRangeDialog(w).ShowDialog(); }
+    }
+
+    // ---- v1.2: Edit > Fade - the last painting / adjustment step mixed back towards the picture before it, shown live
+    public class FadeDialog : Dlg
+    {
+        public readonly FadeOp Op; public double Amount = 50;
+        readonly DispatcherTimer soon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        bool committed;
+        public FadeDialog(MainWindow w) : base(w, "Fade", 420)
+        {
+            Op = new FadeOp(w.Doc);
+            Body.Children.Add(Ui.Heading("Fade " + Op.StepName.ToLowerInvariant()));
+            Body.Children.Add(Ui.Small("Mixes the last step back towards the picture before it. 100% keeps the step as it is, 0% takes it away."));
+            Body.Children.Add(new Border { Height = 8 });
+            Slider sl; Body.Children.Add(SliderField.Make("Opacity", 0, 100, Amount, v => { Amount = v; soon.Stop(); soon.Start(); }, out sl));
+            soon.Tick += (s, e) => { soon.Stop(); Op.Preview(Amount / 100); };
+            AddOkCancel("Fade", () => { soon.Stop(); Op.Commit(Amount / 100); committed = true; return true; });
+            Closed += (s, e) => { soon.Stop(); if (!committed) Op.Cancel(); };
+            Op.Preview(Amount / 100);
+        }
+        public static void Show(MainWindow w) { new FadeDialog(w).ShowDialog(); }
+    }
 }

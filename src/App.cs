@@ -18,14 +18,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Paint")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A better MS Paint: layers, brushes, selections, adjustments, big pictures that stay smooth")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace HallowPaint
 {
     public static class Program
     {
-        public const string Version = "1.1";
+        public const string Version = "1.3";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -159,6 +159,10 @@ namespace HallowPaint
             t.ShapeStyle = S.ShapeStyle == "fill" ? Ops.ShapeStyle.Fill : S.ShapeStyle == "both" ? Ops.ShapeStyle.Both : Ops.ShapeStyle.Outline;
             t.Text = new Ops.TextStyle { Font = S.Font, Size = S.FontSize, Bold = S.Bold, Italic = S.Italic };
             t.BlurStrength = S.BlurStrength; t.PixelBlock = S.PixelBlock;
+            t.Brush.Spacing = S.BrushSpacing / 100; t.Brush.Scatter = S.BrushScatter / 100;
+            t.Feather = S.SelFeather; t.SelSmooth = S.SelSmooth;
+            t.GradientRadial = S.GradientType == "radial"; t.GradientToTransparent = S.GradientColors == "transparent"; t.GradientOpacity = S.GradientOpacity / 100;
+            t.SmudgeStrength = S.SmudgeStrength; t.RecolorTolerance = S.RecolorTolerance; t.RecolorFromSecondary = S.RecolorSample == "secondary";
             return t;
         }
         public void SaveToolState(ToolState t)
@@ -168,6 +172,9 @@ namespace HallowPaint
             S.Antialias = t.Antialias; S.Tolerance = t.Tolerance; S.Contiguous = t.Contiguous; S.SampleImage = t.SampleImage; S.ShapeWidth = t.ShapeWidth;
             S.ShapeStyle = t.ShapeStyle == Ops.ShapeStyle.Fill ? "fill" : t.ShapeStyle == Ops.ShapeStyle.Both ? "both" : "outline";
             S.Font = t.Text.Font; S.FontSize = t.Text.Size; S.Bold = t.Text.Bold; S.Italic = t.Text.Italic; S.BlurStrength = t.BlurStrength; S.PixelBlock = t.PixelBlock;
+            S.BrushSpacing = t.Brush.Spacing * 100; S.BrushScatter = t.Brush.Scatter * 100; S.SelFeather = t.Feather; S.SelSmooth = t.SelSmooth;
+            S.GradientType = t.GradientRadial ? "radial" : "linear"; S.GradientColors = t.GradientToTransparent ? "transparent" : "secondary"; S.GradientOpacity = t.GradientOpacity * 100;
+            S.SmudgeStrength = t.SmudgeStrength; S.RecolorTolerance = t.RecolorTolerance; S.RecolorSample = t.RecolorFromSecondary ? "secondary" : "start";
             SaveSettingsSoon();
         }
         public void SaveSettingsSoon()
@@ -327,6 +334,7 @@ namespace HallowPaint
             int n = 0;
             foreach (var w in Windows.ToList())
             {
+                try { w.Host.Settle(); } catch { }   // an open free transform / text is kept, finished
                 if (!w.Doc.Dirty) continue;
                 try
                 {

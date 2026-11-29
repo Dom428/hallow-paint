@@ -4,6 +4,24 @@ A better MS Paint for Windows 11 - Paint.NET-lite, gamer-friendly, part of the H
 adjustments with a live preview, and big pictures (8K) that stay smooth. One small exe, no install of anything else (.NET
 Framework 4.8 and WPF ship with Windows), dark and light, the Hallow accent.
 
+**New in 1.3** (the 1.2 "selections and transforms" release and most of the 1.3 painting list, together):
+- **Free transform** (Ctrl+T, or the move tool's "Free transform"): handles on the canvas scale (Shift keeps the ratio, Alt scales
+  from the centre), the knob above the box - or anywhere outside it - turns (Shift = 15 degree steps), inside moves. Width, height
+  and angle can be typed in the bar. Bicubic resampling on Apply (a plain move stays pixel-exact); Enter applies, Esc cancels,
+  arrow keys nudge 1 px (Shift = 10). Works on the selection, or the layer's content when nothing is selected; Ctrl+Alt+T
+  transforms just the selection's outline.
+- **Better selections**: smooth (anti-aliased) ellipse and lasso edges, a Feather setting on the selection tools, and a new
+  **Select** menu - colour range (soft edges, live preview), grow, shrink, border, feather (Ctrl+Alt+D), invert. Partly selected
+  pixels are honoured everywhere: brushes, fill, shapes, text, adjustments, move, copy, crop.
+- **Move the outline only** (a toggle on the move tool), arrow keys nudge the selected pixels (presses in a row are one undo step),
+  and the **marching ants march**.
+- **Gradient tool** (G): linear or radial, primary to secondary or to transparent, with opacity; drag on the canvas, Shift snaps to
+  45 degrees, a right-drag swaps the colours.
+- **History panel** (a tab beside Layers): every step listed - click one to go back to it, or forward again. **Edit > Fade** mixes
+  the last painting or adjustment step back towards the picture before it, with a live preview.
+- **Smudge** (R cycles blur / smudge / pixelate) and **Recolour** (C) tools; brush **spacing**, **scatter** and **pen pressure to
+  opacity** in the brush's "..." panel. The tool options bar wraps onto a second row in narrow windows instead of clipping.
+
 **New in 1.1:** a cleaner, calmer look matching Hallow Hub - borderless panels, quiet tool buttons (the accent only on the picked
 tool), quiet toggles, calmer menus and dialogs, slim scroll bars and a zoom menu in place of the row of zoom buttons.
 
@@ -20,9 +38,11 @@ screen, overlay** (the W3C compositing formulas, straight alpha, exact to 1/255)
 
 | Tool | Key | Notes |
 |---|---|---|
-| Rectangle / ellipse / lasso select | S (cycles) | Ctrl adds, Alt subtracts, Ctrl+Alt intersects; or pick a mode in the tool bar. Shift = square / circle |
+| Rectangle / ellipse / lasso select | S (cycles) | Ctrl adds, Alt subtracts, Ctrl+Alt intersects; or pick a mode in the tool bar. Shift = square / circle. Feather (soft edge, px); smooth (anti-aliased) ellipse / lasso edges |
 | Magic wand | W | tolerance, contiguous or global, sample the layer or the whole image |
-| Move selection | M | moves the selected pixels (the whole layer when nothing is selected); the selection moves with them |
+| Move selection | M | moves the selected pixels (the whole layer when nothing is selected); the selection moves with them. "Outline only" moves just the selection; arrow keys nudge (Shift = 10 px); "Free transform" opens the handles |
+| Gradient | G | linear / radial, primary to secondary or to transparent, opacity; inside the selection |
+| Recolour | C | paints the primary colour over the colour under the stroke's start (or the secondary colour), within a tolerance, keeping the shading and alpha |
 | Brush | B | size, hardness, opacity, smooth edges; **pen pressure** (WPF stylus points, only when the pen reports pressure) scales the size. Coverage is the max of the dabs, so a 50% brush stays 50% where a stroke crosses itself |
 | Pencil | P | 1 px, exactly the colour, no smoothing (Bresenham) |
 | Eraser | E | to transparent, soft or hard |
@@ -32,9 +52,25 @@ screen, overlay** (the W3C compositing formulas, straight alpha, exact to 1/255)
 | Text | T | font, size, bold / italic, colour - **stays editable** (change any of them while typing) until committed with Ctrl+Enter, a click elsewhere or another tool; Esc cancels |
 | Colour picker | K | left = primary, right = secondary; layer or image |
 | Clone stamp | L | Alt+click sets the source; the offset is kept for the stroke |
-| Blur / pixelate brush | R (cycles) | strength / block size; pixelate blocks sit on a fixed grid so strokes line up |
+| Blur / smudge / pixelate brush | R (cycles) | strength / block size; smudge drags colour along like a finger in wet paint; pixelate blocks sit on a fixed grid so strokes line up |
 
-Left button paints with the primary colour, right button with the secondary. Every tool respects the selection.
+Left button paints with the primary colour, right button with the secondary. Every tool respects the selection - partly selected
+(feathered) pixels get part of the effect. Brush-type tools have a "..." panel: spacing (the gap between dabs), scatter, and pen
+pressure to size and / or opacity.
+
+**Selections** (Select menu) - select all, deselect, invert; colour range (every pixel near a colour anywhere in the picture,
+optional soft edges, add / subtract / intersect, live preview); grow, shrink and border (exact Euclidean distances, so corners
+come out round and the new edge is anti-aliased; the canvas border isn't treated as an edge); feather (Gaussian). The marching
+ants march (they stand still when Windows' animation effects are off) and follow a feathered edge's middle.
+
+**Free transform** (Ctrl+T; Ctrl+Alt+T for the outline only) - scale, turn and move with handles on the canvas, or type the width,
+height and angle. While dragging you see a quick preview; Apply renders with the same bicubic resampler as Image > Resize, then
+turns with Catmull-Rom sampling (premultiplied, so edges don't darken). One undo step; Esc or Ctrl+Z cancels; anything else
+(another tool, a menu, a layer command, saving) applies it first.
+
+**History** - the History tab beside Layers lists every step (oldest first; undone ones in italics); click one to go back or
+forward to it. Edit > Fade (or "Fade last step..." under the list) mixes the last painting / adjustment step towards the picture
+before it, as a step of its own.
 
 **Adjustments** (live preview, computed off the UI thread from a frozen copy; OK = one undo step, Cancel restores every pixel):
 brightness / contrast, hue / saturation / lightness, levels (input black / white, gamma, output range, with a histogram), curves
@@ -84,7 +120,7 @@ Family pipe `\\.\pipe\HallowFamily.Paint.<user>` (this Windows user only, never 
 
 | Line | Reply |
 |---|---|
-| `ping` | `ok {"app":"Paint","version":"1.1","look":"dark"}` |
+| `ping` | `ok {"app":"Paint","version":"1.3","look":"dark"}` |
 | `status` | `ok` + the same JSON as status.json |
 | `open <file>` / `edit <file>` | opens the picture (paths only come *in*, never go out) |
 | `new` | a new blank window |
@@ -126,7 +162,8 @@ F1 in the app lists them all. Highlights: tool keys above, `[` / `]` brush size,
 Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z), Ctrl+A / Ctrl+D / Ctrl+I select all / deselect / invert, Delete erases the selection,
 Backspace fills it, Ctrl+Shift+X crop, Ctrl+R resize, Ctrl+Shift+R canvas size, Ctrl+H / Ctrl+G / Ctrl+J rotate,
 Ctrl+Shift+N / Ctrl+Shift+D new / duplicate layer, Ctrl+M merge down, Ctrl+] / Ctrl+[ layer up / down, Ctrl+L levels,
-Ctrl+Shift+M curves, Ctrl+Shift+U hue / saturation, Ctrl+Shift+I invert, Ctrl+Shift+G black and white, F4 layer properties.
+Ctrl+Shift+M curves, Ctrl+Shift+U hue / saturation, Ctrl+Shift+I invert, Ctrl+Shift+G black and white, F4 layer properties,
+Ctrl+T free transform (Ctrl+Alt+T the outline only; Enter applies, Esc cancels), arrow keys nudge, Ctrl+Alt+D feather.
 
 ## Performance (measured by the tests, 8K = 7680 x 4320, 2 layers, 24-thread desktop)
 
@@ -143,24 +180,24 @@ Ctrl+Shift+M curves, Ctrl+Shift+U hue / saturation, Ctrl+Shift+I invert, Ctrl+Sh
 
 - 8-bit per channel, sRGB only, no colour management (ICC profiles are ignored on open), no CMYK, no 16/32-bit or HDR.
 - Four blend modes; no layer masks, adjustment layers, groups, layer styles, smart objects, or non-destructive effects.
-- Selections are hard-edged (no feathering / anti-aliased selection edges, no "refine edge"), no transform / rotate /
-  scale of a selection (only move), no free transform, no paths / pen tool, no gradients, no patterns, no recolor tool.
-- Brushes are round only (no textures, tilt, spacing / scatter settings); pressure scales size (opacity optional in settings
-  file only). Shapes and text are rasterised when committed (no editable vector layers once committed).
+- Selections: no "refine edge" / select subject, no quick mask, no saved selections; free transform is scale / rotate / move
+  (no skew, perspective, distort or warp, no flip handles). No paths / pen tool, no patterns, no multi-stop gradients.
+- Brushes are round only (no textures, no pen tilt); smudge carries colour like a finger (no "finger painting" with the primary
+  colour). Shapes and text are rasterised when committed (no editable vector layers once committed).
 - Adjustments: the ones listed; no plugins, no effects gallery (noise, distort, artistic), curves are one RGB curve (no
   per-channel), levels has no per-channel / auto.
 - Files: first frame only of animated GIF / multi-page TIFF; GIF save is a single 256-colour frame; no PSD / WebP / AVIF / HEIC
   (only the five WIC codecs listed are used); no printing; metadata (EXIF) is not kept on save.
 - Fill / magic wand on a whole 8K image takes ~0.4-0.5 s (single-threaded flood); global "contiguous off" is a full scan.
-- One picture per window (no tabs), no history panel, no macros, no plugin API.
+- One picture per window (no tabs), no history snapshots / branches, no macros, no plugin API.
 
 ## Build and test
 
 ```powershell
 .\build.ps1           # HallowPaint.exe (+ .exe.config) with Windows' own C# compiler; also copied into package\
 .\build.ps1 -Tests    # + tests\PaintTests.exe
-tests\PaintTests.exe  # 230 checks; --quick skips the 8K performance section
-.\HallowPaint.exe --snap snaps   # 72 screenshots (dark + light)
+tests\PaintTests.exe  # 358 checks; --quick skips the 8K performance section
+.\HallowPaint.exe --snap snaps   # 106 screenshots (dark + light)
 .\tools\gen-icons.ps1  # src\Icons.g.cs from the sibling apps' Font Awesome data + hand-drawn tool shapes
 .\tools\make-icon.ps1  # src\hallow.ico
 ```
@@ -170,7 +207,10 @@ against the W3C formulas, compositing, undo / redo incl. the memory cap and dirt
 selections, adjustments incl. the live preview, resize quality against exact references (PSNR) and anti-aliasing, file round
 trips (PNG exact, BMP / TIFF exact, JPEG PSNR, GIF, .hpaint incl. broken / hostile files, ICO sizes read back by Windows),
 the clipboard (a fake), 8K performance, the pipe / status.json (no names or paths), recovery, crash report scrubbing, the DPI
-manifest. They never touch the real clipboard, never write outside `%TEMP%\HallowPaintTest<pid>` (HALLOW_PAINT_TESTDIR - the
+manifest; since 1.3 also soft selections and every tool honouring them, grow / shrink / border / feather / colour range, the free
+transform (exact moves, the resize resampler for scaling, rotation keeping the amount of paint, cancel, undo, the handles through
+the canvas), gradients, smudge, recolour, spacing / scatter / pressure to opacity, nudges, the marching ants, history jumps, Fade,
+and older settings files. They never touch the real clipboard, never write outside `%TEMP%\HallowPaintTest<pid>` (HALLOW_PAINT_TESTDIR - the
 app refuses other paths in that mode), never write the registry, never show a window, and delete their folder file by file.
 
 ## Privacy
