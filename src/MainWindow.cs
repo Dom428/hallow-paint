@@ -1,5 +1,6 @@
 // Hallow Paint - the main window: menus, the tool palette, tool options, the canvas (with optional rulers), colours and layers on
-// the right, the status bar. One picture per window; File > New / Open adds windows (all in one process).
+// the right, the status bar. v1.4: several pictures per window in tabs, and a start page (recent pictures with thumbnails) - see
+// Tabs.cs; File > New window adds windows (all in one process).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -16,7 +17,7 @@ using System.Windows.Threading;
 
 namespace HallowPaint
 {
-    public class MainWindow : Window
+    public partial class MainWindow : Window
     {
         public readonly Controller C;
         public Document Doc { get; private set; }
@@ -53,16 +54,26 @@ namespace HallowPaint
             Closing += OnClosing; Closed += (s, e) => C.WindowClosed(this);
             Activated += (s, e) => C.LastActive = this;
             BuildUi();
-            SetDoc(d);
+            if (d != null) AddTab(d); else ShowStart();   // v1.4: no picture = the start page
         }
 
+        // the active tab's picture becomes d (a window on the start page gets a new tab)
         public void SetDoc(Document d)
         {
+            if (cur == null) { AddTab(d); return; }
+            Host.Settle(); cur.Doc = d; cur.HasView = false; Attach(cur);
+        }
+        // shows a tab's picture (t = null: the start page's placeholder)
+        void Attach(PaintTab t)
+        {
+            var d = t != null ? t.Doc : Placeholder();
             if (Doc != null) { Doc.Structure -= OnStructure; Doc.History.Changed -= OnHistory; }
             Doc = d; d.History.SetCap(C.S.UndoCapBytes);
             d.Structure += OnStructure; d.History.Changed += OnHistory;
             Host.SetDoc(d);
-            RefreshAll();
+            if (t != null) Host.View.Restore(t.HasView, t.Zoom, t.OffX, t.OffY, t.Fitted);
+            RefreshAll(); ApplyMode();
+            C.WriteStatus(false);
         }
         void OnStructure() { RefreshLayers(); RefreshStatus(); }
         void OnHistory() { RefreshTitle(); RefreshStatus(); thumbSoon.Stop(); thumbSoon.Start(); C.WriteStatus(false); RefreshHistory(); }
@@ -76,8 +87,12 @@ namespace HallowPaint
             var oldBar = options.Parent as Border; if (oldBar != null) oldBar.Child = null;
             Host.View.BackColor = Look.IsLight ? 0xFFE2DDEA : 0xFF110E16;
             // v1.1: borderless panels - the options bar, tool palette, colours and layers are cards on the window's background
-            var root = new DockPanel { LastChildFill = true };
-            root.Children.Add(Docked(MenuBar(), System.Windows.Controls.Dock.Top));
+            var outer = new DockPanel { LastChildFill = true };
+            outer.Children.Add(Docked(MenuBar(), System.Windows.Controls.Dock.Top));
+            outer.Children.Add(Docked(TabStrip(), System.Windows.Controls.Dock.Top));   // v1.4
+            var work = new Grid(); outer.Children.Add(work);
+            var root = new DockPanel { LastChildFill = true }; editor = root; work.Children.Add(root);
+            startHost = new Border(); work.Children.Add(startHost);
             root.Children.Add(Docked(new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Margin = new Thickness(8, 0, 8, 8), Padding = new Thickness(14, 6, 14, 6), MinHeight = 44, Child = options }, System.Windows.Controls.Dock.Top));
             root.Children.Add(Docked(StatusBar(), System.Windows.Controls.Dock.Bottom));
             root.Children.Add(Docked(ToolPalette(), System.Windows.Controls.Dock.Left));
@@ -91,9 +106,9 @@ namespace HallowPaint
             Grid.SetColumn(rulerH, 1); Grid.SetRow(rulerV, 1); Grid.SetColumn(Host, 1); Grid.SetRow(Host, 1);
             g.Children.Add(rulerCorner); g.Children.Add(rulerH); g.Children.Add(rulerV); g.Children.Add(Host);
             root.Children.Add(g);
-            Content = root;
+            Content = outer;
             ApplyRulers();
-            if (Doc != null) RefreshAll();
+            if (Doc != null) { RefreshAll(); ApplyMode(); }
         }
         static UIElement Docked(UIElement e, System.Windows.Controls.Dock d) { DockPanel.SetDock(e, d); return e; }
         void ApplyRulers() { var v = C.S.Rulers ? Visibility.Visible : Visibility.Collapsed; rulerH.Visibility = v; rulerV.Visibility = v; rulerCorner.Visibility = v; }
@@ -106,14 +121,15 @@ namespace HallowPaint
             bar.Children.Add(logo);
             foreach (var m in MenuNames)
             {
-                var name = m; var b = new Button { Content = m, Style = Ui.St("MenuBtn") };
+                var name = m; var b = new Button { Content = m, Style = Ui.St("MenuBtn") }; menuButtons[m] = b;
                 b.Click += (s, e) => { Host.Settle(); var cm = Menu(name); cm.PlacementTarget = b; cm.Placement = PlacementMode.Bottom; cm.IsOpen = true; };
                 bar.Children.Add(b);
             }
             // v1.1: three quiet icon buttons and the zoom (its menu has zoom in / out, fit, actual pixels and the presets)
             var right = new StackPanel { Orientation = Orientation.Horizontal }; DockPanel.SetDock(right, System.Windows.Controls.Dock.Right);
-            right.Children.Add(Ui.IconBtn("rotate-left", "Undo (Ctrl+Z)", () => Undo()));
-            right.Children.Add(Ui.IconBtn("arrow-rotate-right", "Redo (Ctrl+Y)", () => Redo()));
+            var editIcons = new StackPanel { Orientation = Orientation.Horizontal }; right.Children.Add(editIcons); menuEditIcons = editIcons;   // v1.4: hidden on the start page
+            editIcons.Children.Add(Ui.IconBtn("rotate-left", "Undo (Ctrl+Z)", () => Undo()));
+            editIcons.Children.Add(Ui.IconBtn("arrow-rotate-right", "Redo (Ctrl+Y)", () => Redo()));
             zoomText = new TextBlock { MinWidth = 40, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             var zoomRow = new StackPanel { Orientation = Orientation.Horizontal };
             zoomRow.Children.Add(zoomText);
@@ -131,7 +147,7 @@ namespace HallowPaint
                 foreach (var z in new[] { 12.5, 25, 50, 100, 200, 400, 800, 1600, 3200 }) { var zz = z; cm.Items.Add(Item(zz + "%", null, null, () => Host.View.ZoomAt(zz / 100, Center()))); }
                 cm.PlacementTarget = zb; cm.Placement = PlacementMode.Bottom; cm.IsOpen = true;
             };
-            right.Children.Add(zb);
+            editIcons.Children.Add(zb);
             right.Children.Add(Ui.IconBtn("gear", "Settings", () => C.OpenSettings(this)));
             bar.Children.Add(right);
             return new Border { Background = Ui.Res("Bg"), Child = bar };
@@ -163,16 +179,22 @@ namespace HallowPaint
                     {
                         sep();
                         foreach (var r in recent) { var p = r; var mi = Item(System.IO.Path.GetFileName(p), null, "clock-rotate-left", () => C.OpenFile(p, this)); mi.ToolTip = p; add(mi); }
-                        add(Item("Clear recent files", null, null, () => { C.S.Recent.Clear(); C.S.Save(); }));
+                        add(Item("Clear recent files", null, null, () => { C.S.Recent.Clear(); C.S.Save(); if (StartShown) BuildStart(); }));
                     }
                     sep();
-                    add(Item("Save", "Ctrl+S", "floppy-disk", () => Save(false)));
-                    add(Item("Save as...", "Ctrl+Shift+S", "floppy-disk", () => Save(true)));
-                    add(Item("Export icon (.ico)...", null, "file-export", () => ExportIco()));
+                    {
+                        // v1.4: nothing to save or print on the start page
+                        var on = !StartShown;
+                        var items = new[] { Item("Save", "Ctrl+S", "floppy-disk", () => Save(false)), Item("Save as...", "Ctrl+Shift+S", "floppy-disk", () => Save(true)),
+                            Item("Export icon (.ico)...", null, "file-export", () => ExportIco()), Item("Print...", "Ctrl+P", "tool-print", () => Print()) };
+                        foreach (var it in items) { it.IsEnabled = on; add(it); }
+                    }
                     sep();
                     add(Item("Paste into new image", "Ctrl+Alt+V", "clipboard", () => C.PasteNew(this)));
                     sep();
-                    add(Item("Close", "Ctrl+W", "xmark", () => Close()));
+                    add(Item("Start page", null, "image", () => ShowStart()));
+                    add(Item("New window", null, "square-plus", () => C.NewWindow(null)));
+                    add(Item(StartShown ? "Close window" : "Close", "Ctrl+W", "xmark", () => CloseActive()));
                     break;
                 case "Edit":
                     add(Item(Doc.History.UndoName == null ? "Undo" : "Undo " + Doc.History.UndoName.ToLowerInvariant(), "Ctrl+Z", "rotate-left", () => Undo()));
@@ -808,7 +830,7 @@ namespace HallowPaint
             if (zoomText != null) zoomText.Text = s + "%";
             if (stZoom != null) stZoom.Text = s + "%";
         }
-        public void RefreshTitle() { if (Doc != null) Title = Doc.Name + (Doc.Dirty ? " *" : "") + " - Hallow Paint"; }
+        public void RefreshTitle() { if (Doc == null) return; Title = StartShown ? "Hallow Paint" : Doc.Name + (Doc.Dirty ? " *" : "") + " - Hallow Paint"; RefreshTabMarks(); }
 
         // ================================================================ commands
         public void Undo() { if (Host.EditingText) { Host.CancelText(); return; } if (Host.Transforming) { Host.CancelTransform(); return; } if (Host.Busy) return; Doc.History.Undo(); }
@@ -870,13 +892,20 @@ namespace HallowPaint
         public bool Save(bool saveAs)
         {
             Host.Settle();
+            if (StartShown) return false;
             string path = Doc.Path;
-            if (saveAs || path == null || ImageIO.Kind(path) == "ico")
+            // v1.4: a picture opened from a format this PC can't write (WebP, AVIF without an encoder) goes through Save as
+            bool cantWrite = path != null && !Codecs.CanSave(Codecs.Live, System.IO.Path.GetExtension(path));
+            if (saveAs || path == null || ImageIO.Kind(path) == "ico" || cantWrite)
             {
-                var dlg = new Microsoft.Win32.SaveFileDialog { Filter = ImageIO.SaveFilter, FileName = System.IO.Path.GetFileNameWithoutExtension(Doc.Name) + (Doc.Layers.Count > 1 ? ".hpaint" : ".png"), AddExtension = true, OverwritePrompt = true };
-                if (path != null) { try { dlg.InitialDirectory = System.IO.Path.GetDirectoryName(path); } catch { } }
+                var formats = ImageIO.SaveFormats(Codecs.Live);
                 var kind = Doc.Layers.Count > 1 ? "hpaint" : path == null ? "png" : ImageIO.Kind(path);
-                dlg.FilterIndex = kind == "jpg" ? 2 : kind == "bmp" ? 3 : kind == "gif" ? 4 : kind == "tiff" ? 5 : kind == "hpaint" ? 6 : 1;
+                if (formats.All(f => f.Kind != kind)) kind = "png";
+                var ext = formats.First(f => f.Kind == kind).Ext;
+                var dlg = new Microsoft.Win32.SaveFileDialog { Filter = ImageIO.SaveFilterFor(formats), FileName = System.IO.Path.GetFileNameWithoutExtension(Doc.Name) + ext, AddExtension = true, OverwritePrompt = true };
+                if (path != null) { try { dlg.InitialDirectory = System.IO.Path.GetDirectoryName(path); } catch { } }
+                dlg.FilterIndex = ImageIO.FilterIndex(formats, kind);
+                if (cantWrite && !saveAs) C.Flash("circle-info", Codecs.MissingEncoder(System.IO.Path.GetExtension(path)), 6);
                 if (dlg.ShowDialog(this) != true) return false;
                 path = dlg.FileName;
             }
@@ -886,13 +915,16 @@ namespace HallowPaint
         {
             try
             {
-                ImageIO.Save(Doc, path, C.S.JpegQuality);
+                ImageIO.Save(Doc, path, C.S.JpegQuality, C.S.KeepMetadata);
                 if (ImageIO.Kind(path) == "ico") { C.Flash("file-export", "Saved the icon (7 sizes, 16 to 256 px).", 3); return true; }
-                Doc.Path = path; Doc.History.MarkSaved(); C.AddRecent(path); RefreshTitle();
-                if (Doc.Layers.Count > 1 && ImageIO.Kind(path) != "hpaint") C.Flash("layer-group", "Saved flattened. Save as .hpaint to keep the layers.", 4);
+                Doc.Path = path; Doc.History.MarkSaved(); C.AddRecent(path); RefreshTitle(); RefreshTabs();
+                var kind = ImageIO.Kind(path);
+                if (Doc.Layers.Count > 1 && kind != "hpaint") C.Flash("layer-group", "Saved flattened. Save as .hpaint to keep the layers.", 4);
+                else if (Doc.Meta != null && C.S.KeepMetadata && kind != "hpaint" && !ImageIO.LastSaveKeptMeta) C.Flash("floppy-disk", "Saved. Hallow Paint can't put the photo details (camera, date, location) into a " + StartList.KindLabel(path) + " file, so they were left out.", 4);
                 else C.Flash("floppy-disk", "Saved.", 1.5);
                 return true;
             }
+            catch (NotSupportedException ex) { MessageBox.Show(this, ex.Message, "Hallow Paint"); return false; }
             catch (Exception ex) { MessageBox.Show(this, "Couldn't save: " + ex.Message, "Hallow Paint"); return false; }
         }
         void ExportIco()
@@ -905,11 +937,14 @@ namespace HallowPaint
         void OnClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
             Host.Settle();
-            if (!ClosingForQuit && Doc.Dirty && !C.SnapMode)
-            {
-                var r = MessageBox.Show(this, "Save changes to " + Doc.Name + " before closing?", "Hallow Paint", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-                if (r == MessageBoxResult.Cancel || (r == MessageBoxResult.Yes && !Save(false))) { e.Cancel = true; return; }
-            }
+            // v1.4: every unsaved tab is asked about (shown first, so the question is about the picture on screen)
+            if (!ClosingForQuit && !C.SnapMode)
+                foreach (var t in tabs.Where(x => x.Doc.Dirty).ToList())
+                {
+                    SelectTab(tabs.IndexOf(t));
+                    var r = MessageBox.Show(this, "Save changes to " + Doc.Name + " before closing?", "Hallow Paint", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+                    if (r == MessageBoxResult.Cancel || (r == MessageBoxResult.Yes && !Save(false))) { e.Cancel = true; return; }
+                }
             if (!C.SnapMode)
             {
                 C.S.WinMax = WindowState == System.Windows.WindowState.Maximized;
@@ -925,6 +960,21 @@ namespace HallowPaint
             var m = Keyboard.Modifiers; bool ctrl = (m & ModifierKeys.Control) != 0, shift = (m & ModifierKeys.Shift) != 0, alt = (m & ModifierKeys.Alt) != 0;
             bool inText = Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox;
             if (inText && !(ctrl && (key == Key.S || key == Key.O || key == Key.N))) return;   // typing in a box: the box gets the keys
+            // v1.4: tabs - Ctrl+Tab / Ctrl+Shift+Tab (or Ctrl+PageDown / PageUp) cycle, Ctrl+W closes the picture
+            if (ctrl && (key == Key.Tab || key == Key.PageDown || key == Key.PageUp)) { e.Handled = true; if (!Host.Busy) CycleTab(key == Key.PageUp || (key == Key.Tab && shift) ? -1 : 1); return; }
+            if (StartShown)
+            {
+                // the start page: only the file keys
+                e.Handled = true;
+                if (ctrl && key == Key.N) C.NewImage(this);
+                else if (ctrl && key == Key.O) C.OpenDialog(this);
+                else if (ctrl && key == Key.V) C.PasteNew(this);
+                else if (ctrl && key == Key.W) CloseActive();
+                else if (key == Key.Escape && tabs.Count > 0) SelectTab(LastTabIndex);
+                else if (key == Key.F1) C.OpenSettings(this, "keys");
+                else e.Handled = false;
+                return;
+            }
             if (key == Key.Space && !ctrl) { Host.SpaceDown(true); e.Handled = true; return; }
             e.Handled = true;
             bool arrow = key == Key.Left || key == Key.Right || key == Key.Up || key == Key.Down;
@@ -950,7 +1000,8 @@ namespace HallowPaint
                     case Key.N: if (shift) Adjust.AddLayer(Doc); else C.NewImage(this); return;
                     case Key.O: C.OpenDialog(this); return;
                     case Key.S: Save(shift); return;
-                    case Key.W: Close(); return;
+                    case Key.W: CloseActive(); return;
+                    case Key.P: Print(); return;
                     case Key.Z: if (shift) Redo(); else Undo(); return;
                     case Key.Y: Redo(); return;
                     case Key.X: if (shift) { if (Doc.Sel != null) Adjust.CropToSelection(Doc); } else Cut(); return;

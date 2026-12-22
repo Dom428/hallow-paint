@@ -1,6 +1,13 @@
 # Hallow Paint roadmap
 
-## 1.3.1 (this release)
+## 1.4 (this release) - tabs, start page, formats, print
+Tabs for several pictures in one window (each with its own undo and view; Ctrl+Tab, Ctrl+W, middle-click, "Move to a new
+window") and a start page with recent pictures and cached thumbnails (small, hashed names; a missing file drops off the list).
+WebP / HEIC / AVIF open through the codecs Windows has installed, found at run time (plain words when one is missing); HEIC also
+saves where Windows has the encoder. Photo details (EXIF / GPS / XMP) kept on save for JPEG / TIFF / PNG and between JPEG and
+TIFF, with a switch to strip them. Print (File > Print, Ctrl+P): fit to page or actual size, with a page preview.
+
+## 1.3.1
 Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
 
 ## 1.3 (the 1.2 list and most of the 1.3 list together)
@@ -26,15 +33,15 @@ status.json, recovery on quit, crash reports, updater, per-monitor DPI.
 - Brush tilt (a pen's tilt shaping the dab).
 - Multithreaded flood fill / magic wand for 8K+ pictures (today ~0.4-0.5 s).
 
-## 1.4 - layers and effects
+## 1.5 - layers and effects
 - More blend modes (darken, lighten, color dodge / burn, difference, hue / saturation / color / luminosity).
 - Layer masks; adjustment layers (non-destructive levels / curves / hue).
 - Per-channel curves and levels, auto-level; noise, vignette, outline, drop shadow effects.
 
 ## Later
-- Tabs for several pictures in one window; a start page with recent pictures and thumbnails.
-- WebP / AVIF / HEIC through installed Windows codecs; keep EXIF metadata on save; animated GIF frames as layers.
-- Print; copy as PNG with transparency to more apps; a "Send to Hallow Capture history" action.
+- Drag tabs to reorder them or between windows.
+- Animated GIF frames as layers; WebP / AVIF saving where Windows gains an encoder (it picks them up by itself).
+- Copy as PNG with transparency to more apps; a "Send to Hallow Capture history" action.
 - Hallow Capture integration both ways: Capture's "Edit in Hallow Paint" (Paint side is done - see README) and Paint's
   "Paste last capture".
 - Text on a path, editable text layers.

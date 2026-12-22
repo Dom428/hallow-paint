@@ -352,6 +352,10 @@ namespace HallowPaint
         public string Path;          // where it was opened from / saved to (null = new)
         public string Name { get { return Path == null ? (Untitled ?? "Untitled") : System.IO.Path.GetFileName(Path); } }
         public string Untitled;
+        // v1.4: the opened file's photo details (EXIF / GPS / XMP, frozen) and the kind of file they came from, and its resolution
+        // (printing at actual size; saved back into the file)
+        public System.Windows.Media.Imaging.BitmapMetadata Meta; public string MetaKind;
+        public double DpiX = 96, DpiY = 96;
         public bool Dirty { get { return History.Dirty; } }
         public event Action<PxRect> Changed;   // pixels in this rectangle changed (the composite is already up to date)
         public event Action Structure;         // layers, their settings, the size or the selection changed

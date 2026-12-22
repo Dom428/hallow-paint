@@ -65,7 +65,7 @@ namespace HallowPaint
             var opts = new[] { 0, 512, 1024, 2048, 4096, 8192 };
             var cb = Dlg.Combo(opts.Select(o => o == 0 ? "Automatic" : Sizes.Mb(o * 1024L * 1024)).ToArray(), Math.Max(0, Array.IndexOf(opts, S.UndoMemoryMB)), 200);
             cb.Margin = new Thickness(0, 8, 0, 0); cb.HorizontalAlignment = HorizontalAlignment.Left;
-            cb.SelectionChanged += (s, e) => { S.UndoMemoryMB = opts[Math.Max(0, cb.SelectedIndex)]; S.Save(); foreach (var w in c.Windows) w.Doc.History.SetCap(S.UndoCapBytes); };
+            cb.SelectionChanged += (s, e) => { S.UndoMemoryMB = opts[Math.Max(0, cb.SelectedIndex)]; S.Save(); foreach (var d in c.AllDocs) d.History.SetCap(S.UndoCapBytes); };
             mem.Children.Add(cb);
             page.Children.Add(Ui.Card(mem));
 
@@ -73,6 +73,8 @@ namespace HallowPaint
             files.Children.Add(Ui.Heading("Saving"));
             files.Children.Add(Dlg.Row("JPEG quality", MainWindow.SliderRow("", 10, 100, S.JpegQuality, v => { S.JpegQuality = (int)v; c.SaveSettingsSoon(); }, false), null));
             files.Children.Add(Ui.Small("PNG, BMP, GIF and TIFF are saved without quality loss. Layers are kept only in .hpaint files; other formats save the visible picture."));
+            files.Children.Add(Ui.Switch("Keep photo details when saving (camera, date taken, location - EXIF)", S.KeepMetadata, on => { S.KeepMetadata = on; c.SaveSettingsSoon(); }));
+            files.Children.Add(Ui.Small("Kept when a JPEG, TIFF or PNG is saved in its own format, or between JPEG and TIFF (not in WebP / HEIC / AVIF, BMP, GIF or .hpaint). Turn it off to strip them, e.g. before sharing a photo online."));
             page.Children.Add(Ui.Card(files));
 
             var open = new StackPanel();
@@ -101,7 +103,8 @@ namespace HallowPaint
                 "Image and layers", "Ctrl+Shift+X|Crop to selection", "Ctrl+R  Ctrl+Shift+R|Resize / canvas size", "Ctrl+H  Ctrl+G  Ctrl+J|Rotate right / left / 180",
                 "Ctrl+Shift+N  Ctrl+Shift+D|New / duplicate layer", "Ctrl+M|Merge down", "Ctrl+]  Ctrl+[|Layer up / down", "Ctrl+Shift+F|Flatten", "F4|Layer properties",
                 "Adjustments", "Ctrl+L|Levels", "Ctrl+Shift+M|Curves", "Ctrl+Shift+U|Hue / saturation", "Ctrl+Shift+I|Invert colours", "Ctrl+Shift+G|Black and white",
-                "Files", "Ctrl+N  Ctrl+O|New / open", "Ctrl+S  Ctrl+Shift+S|Save / save as", "Ctrl+W|Close" };
+                "Files and tabs", "Ctrl+N  Ctrl+O|New / open (as a tab)", "Ctrl+S  Ctrl+Shift+S|Save / save as", "Ctrl+P|Print", "Ctrl+Tab  Ctrl+Shift+Tab|Next / previous tab (or Ctrl+PageDown / PageUp)",
+                "Ctrl+W|Close the picture (its tab); middle-click a tab closes it too", "Esc|Start page: back to your picture" };
             foreach (var r in rows)
             {
                 if (!r.Contains("|")) { var h = Ui.Label(r.ToUpperInvariant()); h.Margin = new Thickness(0, 12, 0, 4); sp.Children.Add(h); continue; }
@@ -123,6 +126,12 @@ namespace HallowPaint
             var ut = Ui.Muted(c.UpdateText ?? ""); ut.Margin = new Thickness(12, 0, 0, 0); up.Children.Add(ut);
             sp.Children.Add(up);
             page.Children.Add(Ui.Card(sp));
+            // v1.4: which of the optional picture formats this PC has (asked from Windows, nothing installed by Hallow Paint)
+            var fm = new StackPanel();
+            fm.Children.Add(Ui.Heading("Picture formats on this PC"));
+            fm.Children.Add(Ui.Small("PNG, JPEG, BMP, GIF, TIFF and ICO are built into Windows. WebP, HEIC and AVIF come from Microsoft's free extensions in the Microsoft Store:"));
+            foreach (var line in Codecs.Summary(Codecs.Live)) { var t = Ui.Small("\u2022  " + line); t.Margin = new Thickness(0, 4, 0, 0); fm.Children.Add(t); }
+            page.Children.Add(Ui.Card(fm));
             var cr = new StackPanel();
             cr.Children.Add(Ui.Heading("Crash reports"));
             var last = Crash.Last();
@@ -141,7 +150,8 @@ namespace HallowPaint
             page.Children.Add(Ui.Card(pw));
         }
         public static readonly string[] PoweredBy = {
-            "Windows and .NET Framework 4.8 (WPF): the window, drawing, text and picture files (PNG, JPEG, BMP, GIF, TIFF, ICO), all built into Windows.",
+            "Windows and .NET Framework 4.8 (WPF): the window, drawing, text, printing and picture files (PNG, JPEG, BMP, GIF, TIFF, ICO), all built into Windows.",
+            "WebP, HEIC and AVIF: the Windows Imaging Component codecs from Microsoft's Store extensions, when they're installed (Hallow Paint asks Windows which ones are there).",
             "Updates: GitHub releases of Dom428/hallow-paint - checked at most once a day, installed only when you say so, and matched against the release's SHA-256 checksum.",
             "Icons: Font Awesome Free by Fonticons, Inc. (CC BY 4.0) - licence in FontAwesome-LICENSE.txt." };
     }

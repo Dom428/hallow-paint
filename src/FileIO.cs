@@ -17,10 +17,23 @@ namespace HallowPaint
 {
     public static class ImageIO
     {
-        public static readonly string[] OpenExts = { ".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".bmp", ".dib", ".gif", ".tif", ".tiff", ".ico", ".hpaint" };
-        public const string OpenFilter = "Pictures|*.png;*.jpg;*.jpeg;*.jpe;*.jfif;*.bmp;*.dib;*.gif;*.tif;*.tiff;*.ico;*.hpaint|Hallow Paint (layers)|*.hpaint|All files|*.*";
-        public const string SaveFilter = "PNG|*.png|JPEG|*.jpg|BMP|*.bmp|GIF|*.gif|TIFF|*.tif|Hallow Paint with layers|*.hpaint|Icon (16 to 256 px)|*.ico";
+        public static readonly string[] OpenExts = { ".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".bmp", ".dib", ".gif", ".tif", ".tiff", ".ico", ".hpaint", ".webp", ".heic", ".heif", ".hif", ".avif" };
+        public const string OpenFilter = "Pictures|*.png;*.jpg;*.jpeg;*.jpe;*.jfif;*.bmp;*.dib;*.gif;*.tif;*.tiff;*.ico;*.hpaint;*.webp;*.heic;*.heif;*.hif;*.avif|Hallow Paint (layers)|*.hpaint|All files|*.*";
         public static bool CanOpen(string path) { var e = (Path.GetExtension(path) ?? "").ToLowerInvariant(); return OpenExts.Contains(e); }
+
+        // v1.4: the Save as list - the built-in formats, then WebP / HEIC / AVIF where this PC has an encoder for them
+        public class SaveFormat { public string Kind, Label, Ext; public SaveFormat(string k, string l, string e) { Kind = k; Label = l; Ext = e; } }
+        public static List<SaveFormat> SaveFormats(List<CodecInfo> codecs)
+        {
+            var l = new List<SaveFormat> { new SaveFormat("png", "PNG", ".png"), new SaveFormat("jpg", "JPEG", ".jpg"), new SaveFormat("bmp", "BMP", ".bmp"), new SaveFormat("gif", "GIF", ".gif"),
+                new SaveFormat("tiff", "TIFF", ".tif"), new SaveFormat("hpaint", "Hallow Paint with layers", ".hpaint"), new SaveFormat("ico", "Icon (16 to 256 px)", ".ico") };
+            foreach (var f in Codecs.Optional) if (Codecs.EncoderFor(codecs, f.Exts[0]) != null) l.Add(new SaveFormat(f.Kind, f.Name, f.Exts[0]));
+            return l;
+        }
+        public static string SaveFilterFor(List<SaveFormat> formats) { return string.Join("|", formats.Select(f => f.Label + "|*" + f.Ext + (f.Kind == "jpg" ? ";*.jpeg" : f.Kind == "tiff" ? ";*.tiff" : f.Kind == "heic" ? ";*.heif" : ""))); }
+        public static string SaveFilter { get { return SaveFilterFor(SaveFormats(Codecs.Live)); } }
+        // the 1-based filter index for a kind (PNG when the kind isn't in the list)
+        public static int FilterIndex(List<SaveFormat> formats, string kind) { int i = formats.FindIndex(f => f.Kind == kind); return i < 0 ? 1 : i + 1; }
 
         // test mode: refuse any path outside the test folder (reading and writing)
         public static void Guard(string path)
@@ -33,14 +46,46 @@ namespace HallowPaint
         {
             Guard(path);
             if (string.Equals(Path.GetExtension(path), ".hpaint", StringComparison.OrdinalIgnoreCase)) { var d = Hpaint.Load(path); d.Path = path; return d; }
-            Surface s; using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) s = Decode(f);
-            var doc = Document.FromSurface(s, "Background"); doc.Path = path; return doc;
+            Surface s; BitmapFrame frame;
+            try { using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) s = Decode(f, out frame); }
+            catch (Exception e)
+            {
+                // v1.4: WebP / HEIC / AVIF without (all of) their codec - say so plainly
+                var ext = Path.GetExtension(path);
+                if (Codecs.FormatFor(ext) != null && !(e is IOException && !(e is FileFormatException)) && !(e is UnauthorizedAccessException))
+                    throw new NotSupportedException(Codecs.CanDecode(Codecs.Live, ext) ? Codecs.DecodeFailed(ext) : Codecs.MissingDecoder(ext), e);
+                throw;
+            }
+            var doc = Document.FromSurface(s, "Background"); doc.Path = path;
+            doc.MetaKind = KindOf(frame, path); doc.Meta = PhotoMeta.Read(frame);
+            try { if (frame.DpiX > 1 && frame.DpiY > 1 && frame.DpiX < 100000 && frame.DpiY < 100000) { doc.DpiX = frame.DpiX; doc.DpiY = frame.DpiY; } } catch { }
+            return doc;
         }
-        public static Surface Decode(Stream f)
+        // the kind of file the picture really came from (its decoder), falling back to the extension
+        static string KindOf(BitmapFrame f, string path)
+        {
+            try
+            {
+                var dec = f.Decoder;
+                if (dec is JpegBitmapDecoder) return "jpg"; if (dec is PngBitmapDecoder) return "png"; if (dec is TiffBitmapDecoder) return "tiff";
+                if (dec is GifBitmapDecoder) return "gif"; if (dec is BmpBitmapDecoder) return "bmp"; if (dec is IconBitmapDecoder) return "ico";
+                if (dec != null && dec.CodecInfo != null)
+                {
+                    var g = dec.CodecInfo.ContainerFormat;
+                    if (g == Codecs.WebpContainer) return "webp";
+                    if (g == Codecs.HeifContainer) return Kind(path) == "avif" ? "avif" : "heic";
+                }
+            }
+            catch { }
+            return Kind(path);
+        }
+        public static Surface Decode(Stream f) { BitmapFrame fr; return Decode(f, out fr); }
+        public static Surface Decode(Stream f, out BitmapFrame frame)
         {
             var dec = BitmapDecoder.Create(f, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
-            BitmapSource fr = dec.Frames[0];
+            BitmapFrame fr = dec.Frames[0];
             if (dec is IconBitmapDecoder) fr = dec.Frames.OrderByDescending(x => x.PixelWidth).First();
+            frame = fr;
             return FromBitmap(fr);
         }
         public static Surface FromBitmap(BitmapSource b)
@@ -58,7 +103,9 @@ namespace HallowPaint
             {
                 case ".jpg": case ".jpeg": case ".jpe": case ".jfif": return "jpg";
                 case ".bmp": case ".dib": return "bmp"; case ".gif": return "gif"; case ".tif": case ".tiff": return "tiff";
-                case ".hpaint": return "hpaint"; case ".ico": return "ico"; default: return "png";
+                case ".hpaint": return "hpaint"; case ".ico": return "ico";
+                case ".webp": return "webp"; case ".heic": case ".heif": case ".hif": return "heic"; case ".avif": return "avif";
+                default: return "png";
             }
         }
         // JPEG / BMP have no transparency: the picture is put on white first
@@ -68,32 +115,69 @@ namespace HallowPaint
             for (int i = 0; i < s.P.Length; i++) o.P[i] = Px.Over(0xFFFFFFFF, s.P[i], 255, BlendMode.Normal);
             return o;
         }
-        public static void Save(Document doc, string path, int jpegQuality)
+        public static void Save(Document doc, string path, int jpegQuality) { Save(doc, path, jpegQuality, true); }
+        // keepMeta: the photo details (EXIF / GPS / XMP) from the opened file go into the new one where the format allows (v1.4)
+        public static void Save(Document doc, string path, int jpegQuality, bool keepMeta)
         {
             Guard(path);
             var kind = Kind(path);
+            // v1.4: WebP / HEIC / AVIF only where this PC has an encoder - checked before anything is written
+            if (Codecs.FormatByKind(kind) != null && Codecs.EncoderFor(Codecs.Live, Path.GetExtension(path)) == null) throw new NotSupportedException(Codecs.MissingEncoder(Path.GetExtension(path)));
+            LastSaveKeptMeta = false;
             WriteAtomically(path, f =>
             {
                 if (kind == "hpaint") { Hpaint.Write(doc, f); return; }
                 var flat = doc.Flatten();
                 if (kind == "ico") { WriteIco(flat, f, IcoSizes); return; }
-                Encode(flat, kind, f, jpegQuality);
+                var meta = keepMeta ? PhotoMeta.For(doc.Meta, doc.MetaKind, kind, doc.W, doc.H) : null;
+                Encode(flat, kind, f, jpegQuality, meta, doc.DpiX, doc.DpiY);
             });
         }
-        public static void Encode(Surface flat, string kind, Stream f, int jpegQuality)
+        public static bool LastSaveKeptMeta;   // did the last save carry the photo details (the "Saved" notice and the tests)
+        public static void Encode(Surface flat, string kind, Stream f, int jpegQuality) { Encode(flat, kind, f, jpegQuality, null, 96, 96); }
+        // encodes into memory first, so a codec / metadata problem can be retried (without the details, then on white) before the file
+        // is touched
+        public static void Encode(Surface flat, string kind, Stream f, int jpegQuality, BitmapMetadata meta, double dpiX, double dpiY)
         {
-            BitmapEncoder enc;
+            byte[] bytes = null; Exception first = null;
+            foreach (var withMeta in meta != null ? new[] { true, false } : new[] { false })
+            {
+                foreach (var plain in new[] { false, true })
+                {
+                    try { bytes = EncodeBytes(flat, kind, jpegQuality, withMeta ? meta : null, dpiX, dpiY, plain); LastSaveKeptMeta = withMeta; break; }
+                    catch (Exception e) { if (first == null) first = e; }
+                }
+                if (bytes != null) break;
+            }
+            if (bytes == null) throw first ?? new IOException("Couldn't encode the picture.");
+            f.Write(bytes, 0, bytes.Length);
+        }
+        static byte[] EncodeBytes(Surface flat, string kind, int jpegQuality, BitmapMetadata meta, double dpiX, double dpiY, bool plain)
+        {
+            BitmapEncoder enc; bool opaque = false;
             switch (kind)
             {
-                case "jpg": enc = new JpegBitmapEncoder { QualityLevel = Math.Max(1, Math.Min(100, jpegQuality)) }; flat = OnWhite(flat); break;
-                case "bmp": enc = new BmpBitmapEncoder(); flat = OnWhite(flat); break;
+                case "jpg": enc = new JpegBitmapEncoder { QualityLevel = Math.Max(1, Math.Min(100, jpegQuality)) }; opaque = true; break;
+                case "bmp": enc = new BmpBitmapEncoder(); opaque = true; break;
                 case "gif": enc = new GifBitmapEncoder(); break;
                 case "tiff": enc = new TiffBitmapEncoder { Compression = TiffCompressOption.Zip }; break;
+                case "webp": case "heic": case "avif":
+                    {
+                        // v1.4: straight through WIC (see Codecs.EncodeNative); a codec that won't take alpha gets the picture on white
+                        var ext = Codecs.FormatByKind(kind).Exts[0]; var ci = Codecs.EncoderFor(Codecs.Live, ext);
+                        if (ci == null) throw new NotSupportedException(Codecs.MissingEncoder(ext));
+                        var src = plain ? OnWhite(flat) : flat;
+                        if (dpiX <= 1 || dpiY <= 1 || double.IsNaN(dpiX) || double.IsNaN(dpiY)) { dpiX = 96; dpiY = 96; }
+                        return Codecs.EncodeNative(ci.Container, src.P, src.W, src.H, dpiX, dpiY);
+                    }
                 default: enc = new PngBitmapEncoder(); break;
             }
-            BitmapSource b = ToBitmap(flat);
-            if (kind == "jpg" || kind == "bmp") b = new FormatConvertedBitmap(b, PixelFormats.Bgr24, null, 0);
-            enc.Frames.Add(BitmapFrame.Create(b)); enc.Save(f);
+            if (opaque) flat = OnWhite(flat);
+            if (dpiX <= 1 || dpiY <= 1 || double.IsNaN(dpiX) || double.IsNaN(dpiY)) { dpiX = 96; dpiY = 96; }
+            BitmapSource b = BitmapSource.Create(flat.W, flat.H, dpiX, dpiY, PixelFormats.Bgra32, null, flat.P, flat.W * 4);
+            if (opaque) b = new FormatConvertedBitmap(b, PixelFormats.Bgr24, null, 0);
+            enc.Frames.Add(BitmapFrame.Create(b, null, meta, null));
+            using (var ms = new MemoryStream()) { enc.Save(ms); return ms.ToArray(); }
         }
         public static void WriteAtomically(string path, Action<Stream> write)
         {

@@ -2,6 +2,7 @@
 // (no file is opened or saved, no pipe, no settings written, a fake clipboard). Main window with layers, every tool's options, the
 // adjustment dialogs, resize / canvas size / new image / colour / layer dialogs, settings pages and a zoomed-in pixel grid; v1.2:
 // free transform, the history panel, the selection / colour range / fade dialogs, the brush's "..." panel, the narrowest window.
+// v1.4: tabs, the start page (with made-up recent pictures, and empty), the print dialog.
 using System;
 using System.IO;
 using System.Linq;
@@ -60,6 +61,7 @@ namespace HallowPaint
                 var sa = new SettingsWindow(c, "about"); Snap.Save(sa, Path.Combine(dir, "settings-about-full-" + look + ".png"), 760, 0);
                 var sn = new SettingsWindow(c, "about"); Snap.Save(sn, Path.Combine(dir, "settings-about-narrow-" + look + ".png"), 560, 0);
                 New12(c, dir, look);
+                New14(c, dir, look);
             }
         }
 
@@ -105,6 +107,55 @@ namespace HallowPaint
             }
         }
 
+
+        // v1.4: tabs (three pictures, one unsaved), the start page (made-up recent pictures - nothing is read from disk), its empty
+        // state, the print dialog (fit and actual size)
+        static void New14(Controller c, string dir, string look)
+        {
+            var w = new MainWindow(c, null);
+            var d1 = Demo(); d1.Path = @"C:\Pictures\Sunset hills.hpaint";
+            var d2 = Document.FromSurface(Gradient(1600, 1000, 0xFF3B82F6, 0xFF9BE15D), "Background"); d2.Path = @"C:\Pictures\Screenshot 2026-12-20 213455.png";
+            var d3 = Document.FromSurface(Gradient(900, 900, 0xFFF590B8, 0xFFFFB45E), "Background"); d3.Untitled = "Untitled 2";
+            w.AddTab(d1); w.AddTab(d2); w.AddTab(d3);
+            var p = new Ops.PencilStroke(d3, 0xFF000000); p.To(3, 3); p.End();
+            w.SelectTab(0); w.SelectTool("brush");
+            Snap.Save(w, Path.Combine(dir, "tabs-" + look + ".png"), 1360, 860);
+            Snap.Save(w, Path.Combine(dir, "tabs-narrow-" + look + ".png"), 900, 640);
+            // the start page with recent pictures
+            var thumbs = new[] { ThumbCache.Fit(d1.Flatten(), ThumbCache.MaxW, ThumbCache.MaxH), ThumbCache.Fit(d2.Flatten(), ThumbCache.MaxW, ThumbCache.MaxH), ThumbCache.Fit(d3.Flatten(), ThumbCache.MaxW, ThumbCache.MaxH),
+                ThumbCache.Fit(Gradient(600, 1100, 0xFF1E3A8A, 0xFF4FD1E0), ThumbCache.MaxW, ThumbCache.MaxH), ThumbCache.Fit(Gradient(2000, 600, 0xFF7C4DFF, 0xFFF1C27D), ThumbCache.MaxW, ThumbCache.MaxH) };
+            var names = new[] { "Sunset hills.hpaint|Layers  -  changed just now", "Screenshot 2026-12-20 213455.png|PNG  -  changed 2 days ago", "Avatar round.png|PNG  -  changed yesterday",
+                "Phone wallpaper.heic|HEIC  -  changed 5 days ago", "Banner with a very long file name for the channel header.webp|WEBP  -  changed 14 Dec" };
+            w.StartEntries = new System.Collections.Generic.List<StartEntry>();
+            for (int i = 0; i < names.Length; i++) { var nm = names[i].Split('|'); w.StartEntries.Add(new StartEntry { Name = nm[0], Info = nm[1], Thumb = ImageIO.ToBitmap(thumbs[i]) }); }
+            w.ShowStart();
+            Snap.Save(w, Path.Combine(dir, "start-" + look + ".png"), 1360, 860);
+            Snap.Save(w, Path.Combine(dir, "start-narrow-" + look + ".png"), 900, 640);
+            // a first start: no pictures open, nothing recent
+            var e = new MainWindow(c, null); e.StartEntries = new System.Collections.Generic.List<StartEntry>(); e.BuildStart();
+            Snap.Save(e, Path.Combine(dir, "start-empty-" + look + ".png"), 1360, 860);
+            // print
+            w.SelectTab(1);
+            var pd = new PrintSetupDialog(w); Snap.Save(pd, Path.Combine(dir, "print-fit-" + look + ".png"), pd.Width, 0);
+            var big = Document.FromSurface(Gradient(4000, 1500, 0xFF2FB86B, 0xFF1E8E8E), "Background"); w.AddTab(big);
+            var pa = new PrintSetupDialog(w); pa.Fit = false; pa.RefreshPreview(); Snap.Save(pa, Path.Combine(dir, "print-actual-" + look + ".png"), pa.Width, 0);
+        }
+        static Surface Gradient(int W, int H, uint a, uint b)
+        {
+            var s = new Surface(W, H);
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    double t = (x / (double)W + y / (double)H) / 2;
+                    s.P[y * W + x] = Px.Rgb((int)(Px.R(a) + (Px.R(b) - Px.R(a)) * t), (int)(Px.G(a) + (Px.G(b) - Px.G(a)) * t), (int)(Px.B(a) + (Px.B(b) - Px.B(a)) * t));
+                }
+            for (int i = 0; i < 6; i++)
+            {
+                int cx = W * (i + 1) / 7, cy = H / 2 + (int)(Math.Sin(i) * H / 5), r = Math.Min(W, H) / 10;
+                for (int y = Math.Max(0, cy - r); y < Math.Min(H, cy + r); y++) for (int x = Math.Max(0, cx - r); x < Math.Min(W, cx + r); x++) if ((x - cx) * (x - cx) + (y - cy) * (y - cy) < r * r) s.P[y * W + x] = 0xFFFFFFFF;
+            }
+            return s;
+        }
         // a made-up picture with four layers: a sky gradient, hills, shapes (multiply), a glow (screen, 70%), text; an ellipse selected
         public static Document Demo()
         {

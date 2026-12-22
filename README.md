@@ -4,6 +4,24 @@ A better MS Paint for Windows 11 - Paint.NET-lite, gamer-friendly, part of the H
 adjustments with a live preview, and big pictures (8K) that stay smooth. One small exe, no install of anything else (.NET
 Framework 4.8 and WPF ship with Windows), dark and light, the Hallow accent.
 
+**New in 1.4** (tabs, a start page, more picture formats, printing):
+- **Tabs**: several pictures in one window. File > New / Open, drag and drop, the pipe's `open` and Hallow Capture's "Edit in Hallow
+  Paint" open a tab in the last window used (a picture that's already open just comes to the front). Each tab keeps its own picture,
+  undo and zoom / scroll; an amber dot marks an unsaved one. Ctrl+Tab / Ctrl+Shift+Tab (or Ctrl+PageDown / PageUp) switch, Ctrl+W
+  or a middle-click closes, right-click for "Close the others" and "Move to a new window" (File > New window opens an empty one).
+- **Start page**: what a window shows with no picture (a fresh start, the last tab closed, or the "+" beside the tabs): New picture,
+  Open, Paste into new picture, and your **recent pictures with thumbnails**. Thumbnails are made once, small (at most 280 x 180),
+  and kept in `%APPDATA%\HallowPaint\thumbs\` under a hash (no names or folders on disk); a picture that's gone just drops off the list.
+- **WebP, HEIC / HEIF and AVIF** open through the codecs Windows has installed (Microsoft's free WebP Image Extensions, HEIF Image
+  Extensions + HEVC Video Extensions, AV1 Video Extension) - Hallow Paint asks Windows at run time which ones are there and says in
+  plain words when one isn't installed. Saving HEIC works where Windows has the HEIF encoder; WebP and AVIF save only where Windows
+  has an encoder of their own (the Store extensions only open them). Settings > About lists what this PC can do.
+- **Photo details kept**: camera, date taken, location and the rest of EXIF / GPS / XMP go into the saved file when a JPEG, TIFF or
+  PNG is saved in its own format, or between JPEG and TIFF (the orientation is reset to "as stored", the old embedded thumbnail
+  dropped). Settings > General can turn it off to strip them. The picture's resolution (dpi) is kept too.
+- **Print** (File > Print, Ctrl+P): **fit to page** (turned a quarter when that prints it bigger) or **actual size** (the picture's
+  own dpi; a picture bigger than the page prints its middle), with a page preview, then Windows' print dialog.
+
 **New in 1.3.2**: Update prompts show the full version number (e.g. v1.4.1).
 
 **New in 1.3.1**: Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
@@ -95,10 +113,10 @@ the oldest steps go first). Brush strokes keep only the 64 x 64 tiles they touch
 **Colours** - primary / secondary (click for a hue / saturation / value picker with alpha), 24-colour palette, recent colours,
 hex input (#RGB, #RRGGBB, #AARRGGBB), X swaps, D resets.
 
-**Files** - open PNG, JPEG, BMP, GIF, TIFF, ICO, .hpaint; save PNG, JPEG (quality in Settings), BMP, GIF, TIFF, **ICO**
+**Files** - open PNG, JPEG, BMP, GIF, TIFF, ICO, .hpaint, and WebP / HEIC / AVIF where Windows has the codec; save PNG, JPEG (quality in Settings), BMP, GIF, TIFF, **ICO**
 (16, 24, 32, 48, 64, 128, 256 px - PNG inside each size, the picture fitted into a square) and **.hpaint** (layers). Saves go to a
 temp file next to the target and are swapped in, so a failed save never leaves half a file. Recent files, drag and drop (on the
-canvas = open, on the Layers list = add as layers), several pictures open at once (one window each, one process).
+canvas = open, on the Layers list = add as layers), several pictures open at once (tabs, and more windows if you like; one process).
 
 **Clipboard** - Ctrl+V pastes as a new layer (selected, Move tool ready; offers to grow the canvas if it's bigger), Ctrl+Alt+V
 pastes into a new picture, Ctrl+C / Ctrl+X the selection of the layer, Ctrl+Shift+C copy merged. PNG on the clipboard keeps
@@ -113,8 +131,8 @@ A zip: `hpaint.json` (`format`, `version` 1, `app`, `width`, `height`, `active`,
 ## Command line and the Hallow family
 
 ```
-HallowPaint.exe                      a new window (or, if Hallow Paint is running, a new window in it)
-HallowPaint.exe <picture> [...]      opens the pictures (handed to the running copy if there is one)
+HallowPaint.exe                      a window with the start page (or, if Hallow Paint is running, a new window in it)
+HallowPaint.exe <picture> [...]      opens the pictures as tabs (handed to the running copy if there is one)
 HallowPaint.exe --edit <picture>     the same - the form Hallow Capture uses for "Edit in Hallow Paint"
 HallowPaint.exe --cmd <line>         sends one line to the running copy and prints the reply (0 ok, 1 error, 2 not running)
 HallowPaint.exe --snap <folder>      developer screenshots (dark + light), nothing is opened or saved
@@ -124,10 +142,10 @@ Family pipe `\\.\pipe\HallowFamily.Paint.<user>` (this Windows user only, never 
 
 | Line | Reply |
 |---|---|
-| `ping` | `ok {"app":"Paint","version":"1.3","look":"dark"}` |
+| `ping` | `ok {"app":"Paint","version":"1.4","look":"dark"}` |
 | `status` | `ok` + the same JSON as status.json |
-| `open <file>` / `edit <file>` | opens the picture (paths only come *in*, never go out) |
-| `new` | a new blank window |
+| `open <file>` / `edit <file>` | opens the picture as a tab of the last window used (paths only come *in*, never go out) |
+| `new` | a new blank picture (a tab) |
 | `menu` / `invoke <id>` | Hub's menu: `new`, `paste-new`, `open`, `settings` |
 | `quit` | unsaved pictures are kept in `recovery\` and reopened next start, then it exits |
 
@@ -168,6 +186,8 @@ Backspace fills it, Ctrl+Shift+X crop, Ctrl+R resize, Ctrl+Shift+R canvas size, 
 Ctrl+Shift+N / Ctrl+Shift+D new / duplicate layer, Ctrl+M merge down, Ctrl+] / Ctrl+[ layer up / down, Ctrl+L levels,
 Ctrl+Shift+M curves, Ctrl+Shift+U hue / saturation, Ctrl+Shift+I invert, Ctrl+Shift+G black and white, F4 layer properties,
 Ctrl+T free transform (Ctrl+Alt+T the outline only; Enter applies, Esc cancels), arrow keys nudge, Ctrl+Alt+D feather.
+Tabs: Ctrl+Tab / Ctrl+Shift+Tab (or Ctrl+PageDown / PageUp) next / previous, Ctrl+W close (on the start page: back to the
+picture), Ctrl+P print.
 
 ## Performance (measured by the tests, 8K = 7680 x 4320, 2 layers, 24-thread desktop)
 
@@ -190,18 +210,20 @@ Ctrl+T free transform (Ctrl+Alt+T the outline only; Enter applies, Esc cancels),
   colour). Shapes and text are rasterised when committed (no editable vector layers once committed).
 - Adjustments: the ones listed; no plugins, no effects gallery (noise, distort, artistic), curves are one RGB curve (no
   per-channel), levels has no per-channel / auto.
-- Files: first frame only of animated GIF / multi-page TIFF; GIF save is a single 256-colour frame; no PSD / WebP / AVIF / HEIC
-  (only the five WIC codecs listed are used); no printing; metadata (EXIF) is not kept on save.
+- Files: first frame only of animated GIF / multi-page TIFF; GIF save is a single 256-colour frame; no PSD; WebP / HEIC / AVIF
+  only with Microsoft's Store extensions installed, and saved only where Windows has an encoder (on most PCs HEIC yes, WebP / AVIF
+  no); photo details are kept only for JPEG / TIFF / PNG (not in WebP / HEIC / AVIF, BMP, GIF, ICO or .hpaint). Printing is one
+  page, fit or actual size (no tiling, no print-size in cm, no colour management).
 - Fill / magic wand on a whole 8K image takes ~0.4-0.5 s (single-threaded flood); global "contiguous off" is a full scan.
-- One picture per window (no tabs), no history snapshots / branches, no macros, no plugin API.
+- Tabs can't be dragged to reorder or between windows (right-click > "Move to a new window"); no history snapshots / branches, no macros, no plugin API.
 
 ## Build and test
 
 ```powershell
 .\build.ps1           # HallowPaint.exe (+ .exe.config) with Windows' own C# compiler; also copied into package\
 .\build.ps1 -Tests    # + tests\PaintTests.exe
-tests\PaintTests.exe  # 358 checks; --quick skips the 8K performance section
-.\HallowPaint.exe --snap snaps   # 106 screenshots (dark + light)
+tests\PaintTests.exe  # 453 checks; --quick skips the 8K performance section
+.\HallowPaint.exe --snap snaps   # 124 screenshots (dark + light)
 .\tools\gen-icons.ps1  # src\Icons.g.cs from the sibling apps' Font Awesome data + hand-drawn tool shapes
 .\tools\make-icon.ps1  # src\hallow.ico
 ```
@@ -214,7 +236,9 @@ the clipboard (a fake), 8K performance, the pipe / status.json (no names or path
 manifest; since 1.3 also soft selections and every tool honouring them, grow / shrink / border / feather / colour range, the free
 transform (exact moves, the resize resampler for scaling, rotation keeping the amount of paint, cancel, undo, the handles through
 the canvas), gradients, smudge, recolour, spacing / scatter / pressure to opacity, nudges, the marching ants, history jumps, Fade,
-and older settings files. They never touch the real clipboard, never write outside `%TEMP%\HallowPaintTest<pid>` (HALLOW_PAINT_TESTDIR - the
+and older settings files; since 1.4 tabs (own undo / view each, closing, cycling, moving, recovery and status across tabs), the
+start page and its thumbnail cache, codec decisions on made-up codec lists plus the live ones (passing with or without the codecs),
+photo details through JPEG / TIFF / PNG saves, and the print fit maths (no printer is ever used). They never touch the real clipboard, never write outside `%TEMP%\HallowPaintTest<pid>` (HALLOW_PAINT_TESTDIR - the
 app refuses other paths in that mode), never write the registry, never show a window, and delete their folder file by file.
 
 ## Privacy

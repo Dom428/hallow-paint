@@ -69,6 +69,14 @@ namespace HallowPaint
             OffX = (vw - Doc.W * Zoom) / 2; OffY = (vh - Doc.H * Zoom) / 2; Snap();
             fitPending = false; Fitted = true; Refresh();
         }
+        // v1.4 tabs: back to a tab's own zoom and scroll (or fit, for a tab not seen yet / one that was fitted)
+        public void Restore(bool has, double zoom, double offX, double offY, bool fitted)
+        {
+            if (Doc == null) return;
+            if (!has || fitted || vw <= 0) { if (vw > 0) Fit(has && fitted && zoom > 1); else fitPending = true; return; }
+            Zoom = Math.Max(MinZoom, Math.Min(MaxZoom, zoom)); OffX = offX; OffY = offY; Fitted = false; fitPending = false;
+            Clamp(); Refresh();
+        }
         public void ActualSize() { ZoomAt(1, new Point(vw / 2.0 / Scale, vh / 2.0 / Scale)); }
         public void ZoomAt(double z, Point dipAnchor)
         {

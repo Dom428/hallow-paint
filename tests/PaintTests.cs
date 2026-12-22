@@ -66,6 +66,7 @@ namespace HallowPaint.Tests
                 PipeAndStatus();
                 CrashAndManifest();
                 New12();
+                New14();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Family.Stopping = true;
@@ -771,7 +772,7 @@ namespace HallowPaint.Tests
             Ok(st != null && st.StartsWith("ok ") && st.Contains("\"windows\":1") && st.Contains("\"layers\":1") && st.Contains("\"unsaved\":0"), "pipe: status counts (" + (st ?? "null").Substring(0, Math.Min(80, (st ?? "null").Length)) + "...)");
             var other = Path.Combine(Dir, "second.png"); ImageIO.Save(White(10, 10), other, 90);
             var op = Send("open " + other);
-            Ok(op == "ok" && c.Windows.Count == 2, "pipe: open <file> opens it in a new window");
+            Ok(op == "ok" && c.Windows.Count == 1 && c.Windows[0].TabCount == 2 && c.Windows[0].Doc.Path == other, "pipe: open <file> opens it as a new tab in the window (1.4)");
             Ok(Send("open " + Path.Combine(Dir, "missing.png")).StartsWith("error"), "pipe: a missing file is an error");
             Ok(Send("open C:\\Windows\\win.ini").StartsWith("error"), "pipe (test mode): a file outside the test folder is refused");
             var menu = Send("menu"); Ok(menu != null && menu.Contains("\"paste-new\"") && menu.Contains("\"items\""), "pipe: menu");

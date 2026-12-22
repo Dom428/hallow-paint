@@ -66,6 +66,9 @@ namespace HallowPaint
         [DataMember] public double SmudgeStrength = 50, RecolorTolerance = 30;
         [DataMember] public string RecolorSample = "start";
         [DataMember] public string SideTab = "layers";
+        // v1.4
+        [DataMember] public bool KeepMetadata = true;          // photo details (EXIF / GPS / XMP) go into saved files where the format allows
+        [DataMember] public string PrintSize = "fit";           // fit (to the page) / actual (the picture's own size)
 
         [OnDeserializing] void Defaults(StreamingContext c)
         {
@@ -74,6 +77,7 @@ namespace HallowPaint
             BlurStrength = 6; PixelBlock = 12; ShapeStyle = "outline"; Font = "Segoe UI"; FontSize = 36; PixelGrid = true; JpegQuality = 92; WinW = 1360; WinH = 860; Tool = "brush";
             BrushSpacing = 15; BrushScatter = 0; SelFeather = 0; SelSmooth = true; GradientType = "linear"; GradientColors = "secondary"; GradientOpacity = 100;
             SmudgeStrength = 50; RecolorTolerance = 30; RecolorSample = "start"; SideTab = "layers";
+            KeepMetadata = true; PrintSize = "fit";
         }
         public static bool Frozen;   // --snap: never written
         public static string FilePath { get { return Path.Combine(Paths.Dir, "settings.json"); } }
@@ -103,6 +107,7 @@ namespace HallowPaint
             if (GradientType != "radial") GradientType = "linear"; if (GradientColors != "transparent") GradientColors = "secondary";
             GradientOpacity = Math.Max(1, Math.Min(100, GradientOpacity)); SmudgeStrength = Math.Max(1, Math.Min(100, SmudgeStrength)); RecolorTolerance = Math.Max(0, Math.Min(100, RecolorTolerance));
             if (RecolorSample != "secondary") RecolorSample = "start"; if (SideTab != "history") SideTab = "layers";
+            if (PrintSize != "actual") PrintSize = "fit";
             if (WinW < 600 || WinW > 10000) WinW = 1360; if (WinH < 400 || WinH > 10000) WinH = 860;
         }
         public long UndoCapBytes

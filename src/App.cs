@@ -18,14 +18,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Paint")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A better MS Paint: layers, brushes, selections, adjustments, big pictures that stay smooth")]
-[assembly: AssemblyVersion("1.3.2.0")]
-[assembly: AssemblyFileVersion("1.3.2.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace HallowPaint
 {
     public static class Program
     {
-        public const string Version = "1.3.2";
+        public const string Version = "1.4";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -134,7 +134,7 @@ namespace HallowPaint
             var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; look.Tick += (s, e) => ApplyLook(false); look.Start();
             int recovered = LoadRecovery();
             foreach (var f in files) OpenFile(f, null);
-            if (Windows.Count == 0) NewWindow(Document.New(1280, 720, 0xFFFFFFFF));
+            if (Windows.Count == 0) NewWindow(null);   // v1.4: the start page
             if (recovered > 0) Flash("clock-rotate-left", recovered == 1 ? "Your unsaved picture from last time is back." : recovered + " unsaved pictures from last time are back.", 5);
             WriteStatus(true);
             DateTime lastCheck;
@@ -185,10 +185,10 @@ namespace HallowPaint
         }
         public void AddRecent(string path) { if (SnapMode) return; S.AddRecent(path); S.Save(); }
 
-        // ---- windows and documents
+        // ---- windows and documents (v1.4: pictures open as tabs in the last window used; null = a window on the start page)
         public MainWindow NewWindow(Document d)
         {
-            if (d.Path == null && d.Untitled == null) d.Untitled = "Untitled" + (++untitled > 1 ? " " + untitled : "");
+            if (d != null && d.Path == null && d.Untitled == null) d.Untitled = "Untitled" + (++untitled > 1 ? " " + untitled : "");
             var w = new MainWindow(this, d);
             if (LastActive != null && LastActive.IsLoaded && LastActive.WindowState == System.Windows.WindowState.Normal) { w.WindowStartupLocation = WindowStartupLocation.Manual; w.Left = LastActive.Left + 30; w.Top = LastActive.Top + 30; }
             Windows.Add(w); LastActive = w;
@@ -196,29 +196,39 @@ namespace HallowPaint
             WriteStatus(false);
             return w;
         }
+        // a picture as a tab of target (or of the last window used); a new window only when there's none
+        public MainWindow OpenDoc(Document d, MainWindow target)
+        {
+            if (d.Path == null && d.Untitled == null) d.Untitled = "Untitled" + (++untitled > 1 ? " " + untitled : "");
+            var w = target != null && Windows.Contains(target) ? target : LastActive != null && Windows.Contains(LastActive) ? LastActive : null;
+            if (w == null) return NewWindow(d);
+            w.AddTab(d); if (!SnapMode) Bring(w);
+            WriteStatus(false);
+            return w;
+        }
+        public IEnumerable<Document> AllDocs { get { return Windows.SelectMany(w => w.Docs); } }
         public void WindowClosed(MainWindow w)
         {
             Windows.Remove(w); if (LastActive == w) LastActive = Windows.LastOrDefault();
             WriteStatus(false);
             if (Windows.Count == 0 && !SnapMode && !exiting) Quit(false);
         }
-        // opens a picture (into an untouched blank window, else a new one); returns an error or null
+        // opens a picture (a tab in the window it came from, or the last one used); returns an error or null
         public string OpenFile(string path, MainWindow from)
         {
             var p = (path ?? "").Trim().Trim('"');
             if (p.Length == 0) return "no file";
             try { p = Path.GetFullPath(p); } catch { return "not a valid path"; }
-            if (!File.Exists(p)) { Flash("triangle-exclamation", "That file isn't there any more.", 3); S.Recent.RemoveAll(r => string.Equals(r, p, StringComparison.OrdinalIgnoreCase)); return "no such file"; }
-            var already = Windows.FirstOrDefault(w => string.Equals(w.Doc.Path, p, StringComparison.OrdinalIgnoreCase));
-            if (already != null) { Bring(already); return null; }
+            if (!File.Exists(p)) { Flash("triangle-exclamation", "That file isn't there any more.", 3); S.Recent.RemoveAll(r => string.Equals(r, p, StringComparison.OrdinalIgnoreCase)); foreach (var sw in Windows.Where(x => x.StartShown)) sw.BuildStart(); return "no such file"; }
+            // already open: that tab comes to the front
+            foreach (var w in Windows)
+                for (int i = 0; i < w.TabCount; i++)
+                    if (string.Equals(w.TabDoc(i).Path, p, StringComparison.OrdinalIgnoreCase)) { w.SelectTab(i); if (!SnapMode) Bring(w); return null; }
             Document d;
             try { d = ImageIO.Open(p); }
-            catch (Exception e) { Flash("triangle-exclamation", "Couldn't open that picture: " + Crash.NoPaths(e.Message), 4); return "not a picture Hallow Paint can open"; }
+            catch (Exception e) { Flash("triangle-exclamation", "Couldn't open that picture: " + Crash.NoPaths(e.Message), 6); return e is NotSupportedException ? "no codec for this kind of picture on this PC" : "not a picture Hallow Paint can open"; }
             AddRecent(p);
-            var target = from ?? LastActive;
-            if (target != null && target.IsLoaded && target.Untouched) { target.SetDoc(d); Bring(target); }
-            else NewWindow(d);
-            WriteStatus(false);
+            OpenDoc(d, from);
             return null;
         }
         static void Bring(Window w) { if (w.WindowState == System.Windows.WindowState.Minimized) w.WindowState = System.Windows.WindowState.Normal; w.Activate(); }
@@ -233,10 +243,8 @@ namespace HallowPaint
             int w = 1920, h = 1080;
             var d = new NewImageDialog(owner, w, h, owner != null ? owner.T.Secondary : 0xFFFFFFFF);
             if (d.ShowDialog() != true) return;
-            var doc = Document.New(d.ResultW, d.ResultH, d.ResultBg);
-            if (owner != null && owner.Untouched) owner.SetDoc(NameNew(doc)); else NewWindow(doc);
+            OpenDoc(Document.New(d.ResultW, d.ResultH, d.ResultBg), owner);
         }
-        Document NameNew(Document d) { d.Untitled = "Untitled" + (++untitled > 1 ? " " + untitled : ""); return d; }
         public Document PasteNewDocument()
         {
             var b = Clip.Current.GetImage(); if (b == null) return null;
@@ -247,7 +255,7 @@ namespace HallowPaint
             var d = PasteNewDocument();
             if (d == null) { Flash("clipboard", "There's no picture on the clipboard.", 2.5); return; }
             d.History.MarkDirty();
-            if (owner != null && owner.Untouched) owner.SetDoc(NameNew(d)); else NewWindow(d);
+            OpenDoc(d, owner);
         }
 
         // ---- settings / look
@@ -285,7 +293,7 @@ namespace HallowPaint
             if (cmd == "ping") return Ok(new Dictionary<string, object> { { "app", "Paint" }, { "version", Program.Version }, { "look", Look.IsLight ? "light" : "dark" } });
             if (cmd == "status") { string json = null; return OnUi(() => json = StatusJson()) && json != null ? "ok " + json : "error busy"; }
             if (cmd == "open" || cmd == "edit") { string err = null; if (!OnUi(() => err = OpenFile(arg, null))) return "error busy"; return err == null ? "ok" : "error " + err; }
-            if (cmd == "new") { if (!OnUi(() => NewWindow(Document.New(1280, 720, 0xFFFFFFFF)))) return "error busy"; return "ok"; }
+            if (cmd == "new") { if (!OnUi(() => OpenDoc(Document.New(1280, 720, 0xFFFFFFFF), null))) return "error busy"; return "ok"; }
             if (cmd == "menu") { List<object> items = null; return OnUi(() => items = MenuItems()) ? Ok(new Dictionary<string, object> { { "app", "Paint" }, { "items", items } }) : "error busy"; }
             if (cmd == "invoke") { string err = null; if (!OnUi(() => err = Invoke(arg))) return "error busy"; return err == null ? "ok" : "error " + err; }
             if (cmd == "quit") { new Timer(_ => ui.BeginInvoke(new Action(() => Quit(true))), null, 300, Timeout.Infinite); return "ok"; }
@@ -300,8 +308,8 @@ namespace HallowPaint
         {
             switch (id)
             {
-                case "new": NewWindow(Document.New(1280, 720, 0xFFFFFFFF)); return null;
-                case "paste-new": { var d = PasteNewDocument(); if (d == null) return "no picture on the clipboard"; d.History.MarkDirty(); NewWindow(d); return null; }
+                case "new": OpenDoc(Document.New(1280, 720, 0xFFFFFFFF), null); return null;
+                case "paste-new": { var d = PasteNewDocument(); if (d == null) return "no picture on the clipboard"; d.History.MarkDirty(); OpenDoc(d, null); return null; }
                 case "open": if (LastActive != null) { Bring(LastActive); OpenDialog(LastActive); } return null;
                 case "settings": OpenSettings(LastActive); return null;
             }
@@ -311,7 +319,7 @@ namespace HallowPaint
         // ---- status.json: counts and states only - never a file name, folder or path
         public string StatusJson()
         {
-            var docs = Windows.Select(w => w.Doc).Where(d => d != null).ToList();
+            var docs = AllDocs.ToList();
             return Family.Json(new Dictionary<string, object> {
                 { "app", "Paint" }, { "version", Program.Version }, { "updated", Family.Time(DateTime.Now) }, { "running", !exiting },
                 { "windows", Windows.Count }, { "images", docs.Count }, { "layers", docs.Sum(d => d.Layers.Count) }, { "unsaved", docs.Count(d => d.Dirty) },
@@ -335,15 +343,18 @@ namespace HallowPaint
             foreach (var w in Windows.ToList())
             {
                 try { w.Host.Settle(); } catch { }   // an open free transform / text is kept, finished
-                if (!w.Doc.Dirty) continue;
-                try
+                foreach (var doc in w.Docs)           // v1.4: every tab
                 {
-                    Directory.CreateDirectory(Paths.Recovery);
-                    var f = Path.Combine(Paths.Recovery, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + (++n) + ".hpaint");
-                    using (var fs = File.Create(f)) Hpaint.Write(w.Doc, fs);
-                    File.WriteAllText(f + ".name", w.Doc.Name);
+                    if (!doc.Dirty) continue;
+                    try
+                    {
+                        Directory.CreateDirectory(Paths.Recovery);
+                        var f = Path.Combine(Paths.Recovery, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + (++n) + ".hpaint");
+                        using (var fs = File.Create(f)) Hpaint.Write(doc, fs);
+                        File.WriteAllText(f + ".name", doc.Name);
+                    }
+                    catch { }
                 }
-                catch { }
             }
             return n;
         }
@@ -360,7 +371,7 @@ namespace HallowPaint
                         Document d; using (var fs = File.OpenRead(f)) d = Hpaint.Read(fs);
                         var nameFile = f + ".name"; var name = File.Exists(nameFile) ? File.ReadAllText(nameFile).Trim() : "picture";
                         d.Untitled = "Recovered - " + name; d.History.MarkDirty();
-                        NewWindow(d); n++;
+                        OpenDoc(d, null); n++;
                         File.Delete(f); if (File.Exists(nameFile)) File.Delete(nameFile);
                     }
                     catch { }
@@ -404,8 +415,8 @@ namespace HallowPaint
         public void InstallUpdate(Window owner)
         {
             if (pending == null) return;
-            if (Windows.Any(w => w.Doc.Dirty) && MessageBox.Show(owner, "Some pictures aren't saved. They'll be kept and reopened after the update.\n\nInstall Hallow Paint v" + Updater.Ver(pending.Version) + " now?", "Update Hallow Paint", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-            if (!Windows.Any(w => w.Doc.Dirty) && MessageBox.Show(owner, "Install Hallow Paint v" + Updater.Ver(pending.Version) + " now?\n\nIt downloads from Hallow's release page, checks the file, and reopens by itself.", "Update Hallow Paint", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (AllDocs.Any(d => d.Dirty) && MessageBox.Show(owner, "Some pictures aren't saved. They'll be kept and reopened after the update.\n\nInstall Hallow Paint v" + Updater.Ver(pending.Version) + " now?", "Update Hallow Paint", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (!AllDocs.Any(d => d.Dirty) && MessageBox.Show(owner, "Install Hallow Paint v" + Updater.Ver(pending.Version) + " now?\n\nIt downloads from Hallow's release page, checks the file, and reopens by itself.", "Update Hallow Paint", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             var r = pending; UpdateText = "Updating...";
             new Thread(() => { var err = Updater.Install(r); ui.BeginInvoke(new Action(() => { UpdateText = err ?? "Installing - Hallow Paint reopens by itself."; if (settings != null && settings.IsLoaded) settings.Go("about"); })); }) { IsBackground = true }.Start();
         }

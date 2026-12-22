@@ -5,6 +5,15 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.4 - TABS, START PAGE, MORE FORMATS, PRINT
+- Tabs: several pictures in one window. Ctrl+Tab switches, Ctrl+W or a middle-click closes, right-click a tab to move it to a
+  window of its own. Each tab keeps its own undo, zoom and scroll.
+- Start page with your recent pictures and small thumbnails (a picture that's gone just drops off the list).
+- WebP, HEIC and AVIF open when Microsoft's free Store extensions are installed (Settings > About shows what this PC has);
+  HEIC saves too where Windows has the encoder.
+- Photo details (camera, date taken, location) are kept when you save a JPEG, TIFF or PNG - Settings > General turns it off.
+- Print (Ctrl+P): fit to page or actual size, with a preview.
+
 WHAT'S NEW IN 1.3.2
 - Update prompts show the full version number (e.g. v1.4.1).
 
@@ -29,7 +38,7 @@ WHAT IT DOES
   Gaussian blur.
 - Resize (bicubic, keep aspect), canvas size, rotate, flip. Zoom with Ctrl+wheel (pixel grid from 800%), pan with space-drag.
 - Unlimited undo / redo (only limited by memory - Settings > Undo), with a history panel.
-- Open and save PNG, JPEG, BMP, GIF, TIFF; export icons (.ico, 16 to 256 px); keep layers in .hpaint files.
+- Open and save PNG, JPEG, BMP, GIF, TIFF (+ WebP / HEIC / AVIF with Windows' codecs); export icons (.ico, 16 to 256 px); keep layers in .hpaint files.
 - Paste a screenshot as a new layer (Ctrl+V) or as a new picture (Ctrl+Alt+V). Drag pictures in.
 - Big pictures (8K) stay smooth: only what's on screen is drawn, and a brush stroke only redraws what it touched.
 
@@ -38,6 +47,7 @@ KEYS (like Paint.NET)
   U rectangle / ellipse  T text  K colour picker  L clone stamp  R blur / smudge / pixelate  G gradient  C recolour
   [ ] brush size   X swap colours   Ctrl+T free transform   arrow keys nudge (Shift = 10 px)
   Ctrl+Z / Ctrl+Y undo / redo   Ctrl+C / X / V   Ctrl+A select all   Ctrl+D deselect   Ctrl+Shift+X crop to selection
+  Ctrl+Tab next tab   Ctrl+W close tab   Ctrl+P print
   Ctrl+R resize   Ctrl+0 fit   Ctrl+1 100%   F1 all shortcuts
 
 OPEN PICTURES WITH HALLOW PAINT (optional)
