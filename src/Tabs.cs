@@ -38,6 +38,26 @@ namespace HallowPaint
             return closed < active ? active - 1 : active;
         }
         public static int Cycle(int index, int count, int dir) { if (count <= 0) return -1; return ((index + dir) % count + count) % count; }
+        // v1.5: where a tab dragged to x lands - the slot whose middle it has passed (lefts: each tab's left edge, widths: its width)
+        public static int DropIndex(double x, IList<double> lefts, IList<double> widths, int from)
+        {
+            int n = lefts.Count; if (n == 0) return -1;
+            int to = from;
+            for (int i = 0; i < n; i++)
+            {
+                double mid = lefts[i] + widths[i] / 2;
+                if (i < from && x < mid) { to = i; break; }
+                if (i > from && x > mid) to = i;
+            }
+            return Math.Max(0, Math.Min(n - 1, to));
+        }
+        // a list with one item moved from one place to another (both clamped)
+        public static void Move<T>(List<T> list, int from, int to)
+        {
+            if (from < 0 || from >= list.Count) return;
+            to = Math.Max(0, Math.Min(list.Count - 1, to)); if (to == from) return;
+            var x = list[from]; list.RemoveAt(from); list.Insert(to, x);
+        }
     }
 
     // a tile on the start page
@@ -270,6 +290,40 @@ namespace HallowPaint
             if (cur != null) lastTab = cur;
             cur = null; Attach(null);
         }
+        // v1.5: a tab moved to another place in the strip (drag it, or Ctrl+Shift+PageUp / PageDown)
+        public void MoveTab(int from, int to)
+        {
+            if (from < 0 || from >= tabs.Count) return;
+            to = Math.Max(0, Math.Min(tabs.Count - 1, to)); if (to == from) return;
+            TabMath.Move(tabs, from, to); RefreshTabs();
+        }
+        // ---- v1.5: dragging a tab along the strip
+        PaintTab dragTab; Point dragFrom; bool tabDragging;
+        public bool TabDragging { get { return tabDragging; } }
+        void TabPressed(PaintTab t, MouseButtonEventArgs e) { dragTab = t; dragFrom = e.GetPosition(tabPanel); tabDragging = false; }
+        // also called by the tests with a position along the strip
+        public void TabDragTo(double x)
+        {
+            if (dragTab == null) return;
+            int from = tabs.IndexOf(dragTab); if (from < 0) { dragTab = null; return; }
+            if (!tabDragging) { if (Math.Abs(x - dragFrom.X) < 6) return; tabDragging = true; tabPanel.CaptureMouse(); }
+            var lefts = new List<double>(); var widths = new List<double>();
+            for (int i = 0; i < tabs.Count && i < tabPanel.Children.Count; i++)
+            {
+                var el = tabPanel.Children[i] as FrameworkElement; if (el == null) return;
+                lefts.Add(el.TranslatePoint(new Point(0, 0), tabPanel).X); widths.Add(el.ActualWidth + 4);
+            }
+            int to = TabMath.DropIndex(x, lefts, widths, from);
+            if (to != from) MoveTab(from, to);
+        }
+        public void TabDragEnd()
+        {
+            bool was = tabDragging; var t = dragTab; tabDragging = false; dragTab = null;
+            if (tabPanel != null && tabPanel.IsMouseCaptured) tabPanel.ReleaseMouseCapture();
+            if (was) { if (t != null && t != cur && tabs.Contains(t)) SelectTab(tabs.IndexOf(t)); else RefreshTabs(); }   // the dragged tab ends up picked
+        }
+        // tests: a press on a tab, as if the mouse went down on it at x along the strip
+        public void TabPress(int index, double x) { if (index >= 0 && index < tabs.Count) { dragTab = tabs[index]; dragFrom = new Point(x, 0); tabDragging = false; } }
         // a tab into a window of its own
         public void MoveTabToNewWindow(int i)
         {
@@ -300,6 +354,10 @@ namespace HallowPaint
             tabPanel = new StackPanel { Orientation = Orientation.Horizontal };
             tabScroll = new ScrollViewer { Content = tabPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
             tabScroll.PreviewMouseWheel += (s, e) => { tabScroll.ScrollToHorizontalOffset(tabScroll.HorizontalOffset - e.Delta / 2.0); e.Handled = true; };
+            // v1.5: drag a tab to move it along the strip
+            tabPanel.PreviewMouseMove += (s, e) => { if (dragTab == null) return; if (e.LeftButton != MouseButtonState.Pressed) { TabDragEnd(); return; } TabDragTo(e.GetPosition(tabPanel).X); };
+            tabPanel.PreviewMouseLeftButtonUp += (s, e) => { if (tabDragging) { TabDragEnd(); e.Handled = true; } else dragTab = null; };
+            tabPanel.LostMouseCapture += (s, e) => { if (tabDragging) TabDragEnd(); };
             RefreshTabs();
             return new Border { Margin = new Thickness(8, 0, 8, 6), Child = tabScroll };
         }
@@ -339,6 +397,7 @@ namespace HallowPaint
             }
             dp.Children.Add(new TextBlock { Text = t.Doc.Name, Foreground = active ? Ui.Res("Text") : Ui.Res("Muted"), FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
             var b = TabShell(active, dp, t.Doc.Path ?? t.Doc.Name);
+            b.PreviewMouseLeftButtonDown += (s, e) => TabPressed(t, e);
             b.MouseLeftButtonUp += (s, e) => { if (!e.Handled) SelectTab(tabs.IndexOf(t)); };
             b.MouseUp += (s, e) => { if (e.ChangedButton == MouseButton.Middle) { CloseTab(tabs.IndexOf(t), true); e.Handled = true; } };
             b.MouseRightButtonUp += (s, e) =>

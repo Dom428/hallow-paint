@@ -162,8 +162,15 @@ namespace HallowPaint
         public int Opacity = 255;
         public BlendMode Mode = BlendMode.Normal;
         public bool Visible = true;
+        // v1.5: an editable text layer (null = plain pixels). S always holds the text drawn, so everything else (the composite, saving
+        // flat, thumbnails) just works; editing the text draws S again. Treated as read-only - an edit puts in a new TextInfo.
+        public TextInfo Text;
+        // v1.5: how long this layer shows as a frame of an animated GIF (milliseconds)
+        public int Delay = DefaultDelay;
+        public const int DefaultDelay = 100;
+        public bool IsText { get { return Text != null; } }
         public Layer(string name, Surface s) { Name = name; S = s; }
-        public Layer Duplicate(string name) { return new Layer(name, S.Clone()) { Opacity = Opacity, Mode = Mode, Visible = Visible }; }
+        public Layer Duplicate(string name) { return new Layer(name, S.Clone()) { Opacity = Opacity, Mode = Mode, Visible = Visible, Text = Text, Delay = Delay }; }
         public static string ModeName(BlendMode m) { return m.ToString().ToLowerInvariant(); }
         public static BlendMode ParseMode(string s)
         {
@@ -356,6 +363,8 @@ namespace HallowPaint
         // (printing at actual size; saved back into the file)
         public System.Windows.Media.Imaging.BitmapMetadata Meta; public string MetaKind;
         public double DpiX = 96, DpiY = 96;
+        // v1.5: save the layers as the frames of an animated GIF (bottom layer = first frame); on for a GIF opened with several frames
+        public bool Animated;
         public bool Dirty { get { return History.Dirty; } }
         public event Action<PxRect> Changed;   // pixels in this rectangle changed (the composite is already up to date)
         public event Action Structure;         // layers, their settings, the size or the selection changed
@@ -421,14 +430,14 @@ namespace HallowPaint
         public DocState Capture()
         {
             var st = new DocState { W = W, H = H, Active = active };
-            foreach (var l in Layers) st.Layers.Add(new LayerState { L = l, Name = l.Name, S = l.S, Opacity = l.Opacity, Mode = l.Mode, Visible = l.Visible });
+            foreach (var l in Layers) st.Layers.Add(new LayerState { L = l, Name = l.Name, S = l.S, Opacity = l.Opacity, Mode = l.Mode, Visible = l.Visible, Text = l.Text, Delay = l.Delay });
             return st;
         }
         public void Restore(DocState st)
         {
             bool resized = st.W != W || st.H != H;
             W = st.W; H = st.H; Layers = new List<Layer>();
-            foreach (var ls in st.Layers) { var l = ls.L; l.Name = ls.Name; l.S = ls.S; l.Opacity = ls.Opacity; l.Mode = ls.Mode; l.Visible = ls.Visible; Layers.Add(l); }
+            foreach (var ls in st.Layers) { var l = ls.L; l.Name = ls.Name; l.S = ls.S; l.Opacity = ls.Opacity; l.Mode = ls.Mode; l.Visible = ls.Visible; l.Text = ls.Text; l.Delay = ls.Delay; Layers.Add(l); }
             active = Math.Max(0, Math.Min(Layers.Count - 1, st.Active));
             if (resized) { Comp = new uint[W * H]; scratch = null; }
             RecomposeAll();
@@ -460,7 +469,7 @@ namespace HallowPaint
         }
     }
 
-    public class LayerState { public Layer L; public string Name; public Surface S; public int Opacity; public BlendMode Mode; public bool Visible; }
+    public class LayerState { public Layer L; public string Name; public Surface S; public int Opacity; public BlendMode Mode; public bool Visible; public TextInfo Text; public int Delay; }
     public class DocState
     {
         public int W, H, Active;

@@ -413,8 +413,8 @@ namespace HallowPaint
     // ---- layer properties: name, visible, opacity, blend mode
     public class LayerDialog : Dlg
     {
-        public class Props { public string Name; public int Opacity; public BlendMode Mode; public bool Visible; }
-        public readonly TextBox NameBox; public Props Result;
+        public class Props { public string Name; public int Opacity; public BlendMode Mode; public bool Visible; public int Delay = Layer.DefaultDelay; }
+        public readonly TextBox NameBox, DelayBox; public Props Result;
         public LayerDialog(Window owner, Layer l) : base(owner, "Layer properties", 420)
         {
             Body.Children.Add(Ui.Heading("Layer properties"));
@@ -428,8 +428,16 @@ namespace HallowPaint
             Body.Children.Add(Row("Opacity", opRow, null));
             var mode = Combo(new[] { "Normal", "Multiply", "Screen", "Overlay" }, (int)l.Mode, 190);
             Body.Children.Add(Row("Blend mode", mode, null));
+            // v1.5: how long this layer shows as a frame of an animated GIF
+            DelayBox = NumField(l.Delay); DelayBox.ToolTip = "Used when the layers are saved as the frames of an animated GIF (Layers > Animation)";
+            Body.Children.Add(Row("Frame delay", DelayBox, "ms"));
             Body.Children.Add(vis);
-            AddOkCancel("OK", () => { Result = new Props { Name = string.IsNullOrWhiteSpace(NameBox.Text) ? l.Name : NameBox.Text.Trim(), Opacity = (int)Math.Round(op.Value * 2.55), Mode = (BlendMode)mode.SelectedIndex, Visible = vis.IsChecked == true }; return true; });
+            AddOkCancel("OK", () =>
+            {
+                double dl; int delay = double.TryParse(DelayBox.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out dl) && !double.IsNaN(dl) ? (int)Math.Round(Math.Max(10, Math.Min(60000, dl))) : l.Delay;
+                Result = new Props { Name = string.IsNullOrWhiteSpace(NameBox.Text) ? l.Name : NameBox.Text.Trim(), Opacity = (int)Math.Round(op.Value * 2.55), Mode = (BlendMode)mode.SelectedIndex, Visible = vis.IsChecked == true, Delay = delay };
+                return true;
+            });
             Loaded += (s, e) => { NameBox.Focus(); NameBox.SelectAll(); };
         }
         public static Props Ask(Window owner, Layer l) { var d = new LayerDialog(owner, l); return d.ShowDialog() == true ? d.Result : null; }

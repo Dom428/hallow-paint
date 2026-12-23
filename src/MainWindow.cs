@@ -44,6 +44,7 @@ namespace HallowPaint
             Host.Committed += () => { thumbSoon.Stop(); thumbSoon.Start(); };
             Host.View.ViewChanged += RefreshZoom;
             Host.TransformChanged += OnTransformChanged;
+            Host.TextEditChanged += () => { RefreshColors(); if (T.Tool == "text") BuildOptions(); };   // v1.5
             thumbSoon.Tick += (s, e) => { thumbSoon.Stop(); RefreshThumbs(); };
             Title = "Hallow Paint"; Width = c.S.WinW; Height = c.S.WinH; MinWidth = 820; MinHeight = 560;
             if (c.S.WinMax && !c.SnapMode) WindowState = System.Windows.WindowState.Maximized;
@@ -75,7 +76,13 @@ namespace HallowPaint
             RefreshAll(); ApplyMode();
             C.WriteStatus(false);
         }
-        void OnStructure() { RefreshLayers(); RefreshStatus(); }
+        void OnStructure()
+        {
+            RefreshLayers(); RefreshStatus();
+            // v1.5: the text bar follows the picked layer (only when a different layer is picked - not while a slider restyles it)
+            if (T.Tool == "text" && !Host.EditingText && Doc != null && Doc.ActiveLayer != textBarLayer) BuildOptions();
+        }
+        Layer textBarLayer;
         void OnHistory() { RefreshTitle(); RefreshStatus(); thumbSoon.Stop(); thumbSoon.Start(); C.WriteStatus(false); RefreshHistory(); }
         public void RefreshAll() { RefreshTitle(); RefreshLayers(); RefreshColors(); RefreshRecent(); RefreshStatus(); RefreshZoom(); RefreshHistory(); SelectTool(T.Tool); }
 
@@ -263,6 +270,14 @@ namespace HallowPaint
                     add(Item("Flip layer horizontal", null, "right-left", () => Adjust.FlipLayer(Doc, true)));
                     add(Item("Flip layer vertical", null, "arrows-up-down", () => Adjust.FlipLayer(Doc, false)));
                     add(Item("Layer properties...", "F4", "sliders", () => RenameLayer(Doc.ActiveLayer)));
+                    // v1.5: text layers, animation frames
+                    sep();
+                    {
+                        var et = Item("Edit text", "Enter", "font", () => { SelectTool("text"); Host.EditTextLayer(Doc.ActiveLayer); }); et.IsEnabled = Doc.ActiveLayer.Text != null; add(et);
+                        var tp = Item("Convert text to pixels", null, "image", () => TextLayers.ToPixels(Doc, Doc.ActiveLayer)); tp.IsEnabled = Doc.ActiveLayer.Text != null; add(tp);
+                    }
+                    sep();
+                    add(Item(Doc.Animated ? "Animation: on (layers are GIF frames)" : "Animation: save layers as GIF frames", null, Doc.Animated ? "check" : "image", () => ToggleAnimation()));
                     break;
                 case "Adjustments":
                     add(Item("Brightness / contrast...", null, "sun", () => AdjustDialog.Show(this, AdjustKind.BrightnessContrast)));
@@ -358,9 +373,11 @@ namespace HallowPaint
                     break;
                 case "gradient":
                     options.Children.Add(Combo("Type", new[] { "Linear", "Radial" }, T.GradientRadial ? 1 : 0, i => { T.GradientRadial = i == 1; save(); }));
-                    options.Children.Add(Combo("Colours", new[] { "Primary to secondary", "Primary to transparent" }, T.GradientToTransparent ? 1 : 0, i => { T.GradientToTransparent = i == 1; save(); }));
+                    options.Children.Add(Combo("Colours", new[] { "Primary to secondary", "Primary to transparent", "Custom stops" }, T.GradientCustom ? 2 : T.GradientToTransparent ? 1 : 0,
+                        i => { T.GradientCustom = i == 2; if (i < 2) T.GradientToTransparent = i == 1; save(); BuildOptions(); }));
+                    if (T.GradientCustom) GradientStopOptions(save);
                     options.Children.Add(SliderRow("Opacity", 1, 100, T.GradientOpacity * 100, v => { T.GradientOpacity = v / 100; save(); }, false));
-                    options.Children.Add(Hint("Shift snaps to 45 degrees"));
+                    options.Children.Add(Hint(T.GradientCustom ? "Shift snaps; right-drag runs it backwards" : "Shift snaps to 45 degrees"));
                     break;
                 case "pencil": options.Children.Add(Hint("1 px, exactly the colour (left = primary, right = secondary)")); break;
                 case "fill": case "wand":
@@ -397,15 +414,35 @@ namespace HallowPaint
                         var fonts = Fonts.SystemFontFamilies.Select(f => f.Source).OrderBy(f => f).ToList();
                         if (C.SnapMode) fonts = new List<string> { "Segoe UI", "Consolas", "Georgia", "Impact" };
                         if (!fonts.Contains(T.Text.Font)) fonts.Insert(0, T.Text.Font);
+                        // v1.5: with a text layer picked (and nothing being typed), changes here restyle that layer
+                        if (!Host.EditingText && Doc != null && Doc.ActiveLayer.Text != null)
+                        {
+                            // the bar shows the picked text layer's style
+                            var lt = Doc.ActiveLayer.Text; T.Text.Font = lt.Font; T.Text.Size = lt.Size; T.Text.Bold = lt.Bold; T.Text.Italic = lt.Italic; T.Text.Align = lt.Align; T.Antialias = lt.Antialias;
+                        }
+                        Action restyle = () => { save(); Host.StyleText(); RestyleActiveText(); };
                         var cb = new ComboBox { Style = Ui.St("Combo"), Width = 170, ItemsSource = fonts, SelectedItem = T.Text.Font, Margin = new Thickness(0, 0, 10, 0) };
-                        cb.SelectionChanged += (s, e) => { if (cb.SelectedItem != null) { T.Text.Font = (string)cb.SelectedItem; save(); Host.StyleText(); } };
+                        cb.SelectionChanged += (s, e) => { if (cb.SelectedItem != null) { T.Text.Font = (string)cb.SelectedItem; restyle(); } };
                         options.Children.Add(cb);
-                        options.Children.Add(SliderRow("Size", 6, 400, T.Text.Size, v => { T.Text.Size = v; save(); Host.StyleText(); }, true));
-                        options.Children.Add(Toggle("Bold", T.Text.Bold, v => { T.Text.Bold = v; save(); Host.StyleText(); }, null));
-                        options.Children.Add(Toggle("Italic", T.Text.Italic, v => { T.Text.Italic = v; save(); Host.StyleText(); }, null));
-                        options.Children.Add(Toggle("Smooth", T.Antialias, v => { T.Antialias = v; save(); }, "Smooth (anti-aliased) edges"));
-                        var commit = Ui.Btn("Commit", "Put the text into the layer (Ctrl+Enter)", () => Host.CommitText()); commit.Margin = new Thickness(6, 0, 0, 0);
-                        options.Children.Add(commit);
+                        options.Children.Add(SliderRow("Size", 6, 400, T.Text.Size, v => { T.Text.Size = v; restyle(); }, true));
+                        options.Children.Add(Toggle("Bold", T.Text.Bold, v => { T.Text.Bold = v; restyle(); }, "Bold (Ctrl+B while typing)"));
+                        options.Children.Add(Toggle("Italic", T.Text.Italic, v => { T.Text.Italic = v; restyle(); }, "Italic (Ctrl+I while typing)"));
+                        options.Children.Add(Combo("Align", new[] { "Left", "Centre", "Right" }, T.Text.Align, i => { T.Text.Align = i; restyle(); }));
+                        options.Children.Add(Toggle("Smooth", T.Antialias, v => { T.Antialias = v; save(); RestyleActiveText(); }, "Smooth (anti-aliased) edges"));
+                        var tl = Doc == null ? null : Doc.ActiveLayer.Text != null ? Doc.ActiveLayer : null;
+                        textBarLayer = Doc == null ? null : Doc.ActiveLayer;
+                        if (Host.EditingText)
+                        {
+                            var commit = Ui.Btn("Done", "Finish typing (Ctrl+Enter); Esc cancels", () => Host.CommitText()); commit.Margin = new Thickness(6, 0, 0, 0);
+                            options.Children.Add(commit);
+                        }
+                        else if (tl != null)
+                        {
+                            var ed = Ui.GhostBtn("Edit text", "Type into this text layer again (or click its words)", () => Host.EditTextLayer(Doc.ActiveLayer)); ed.Margin = new Thickness(2, 0, 4, 0);
+                            var px = Ui.GhostBtn("To pixels", "Turn this text layer into plain pixels (it can't be edited as text after)", () => TextLayers.ToPixels(Doc, Doc.ActiveLayer)); px.Margin = new Thickness(0, 0, 6, 0);
+                            options.Children.Add(ed); options.Children.Add(px);
+                        }
+                        else options.Children.Add(Hint("Click to type a new text layer; click words to edit them (Shift+click: new text)"));
                         break;
                     }
                 case "picker":
@@ -419,20 +456,103 @@ namespace HallowPaint
         void SpaceRows() { foreach (var o in options.Children.OfType<FrameworkElement>()) o.Margin = new Thickness(o.Margin.Left, 2, o.Margin.Right, 2); }
         UIElement ModeCombo() { return Combo("Mode", new[] { "Replace", "Add", "Subtract", "Intersect" }, (int)T.SelMode, i => T.SelMode = (SelMode)i); }
 
+        // ---- v1.5: the text bar restyles a picked text layer (slider drags in a row are one undo step)
+        UndoEntry lastRestyle;
+        public void RestyleActiveText()
+        {
+            if (Doc == null || Host.EditingText || T.Tool != "text") return;
+            var l = Doc.ActiveLayer; if (l.Text == null) return;
+            var t = l.Text.Copy(); t.Font = T.Text.Font; t.Size = T.Text.Size; t.Bold = T.Text.Bold; t.Italic = T.Text.Italic; t.Align = T.Text.Align; t.Antialias = T.Antialias;
+            var h = Doc.History; var prev = h.LastDone;
+            if (!TextLayers.Edit(Doc, l, t, "Text style")) return;
+            if (prev != null && prev == lastRestyle && h.Position == h.Total) { var m = h.MergeLastTwo("Text style"); if (m != null) { lastRestyle = m; return; } }
+            lastRestyle = h.LastDone;
+        }
+
+        // ---- v1.5: the custom gradient's stops - the strip, the picked stop's colour and opacity, remove, reverse
+        GradientStopsEditor stopsEditor;
+        void GradientStopOptions(Action save)
+        {
+            var stops = T.GradientStops;
+            stopsEditor = new GradientStopsEditor(stops) { Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            var sw = new Button { Style = Ui.St("Swatch"), Width = 24, Height = 24, ToolTip = "The picked stop's colour (click to change; double-click a stop works too)", Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            var opRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 8, 0) };
+            opRow.Children.Add(new TextBlock { Text = "Stop", Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) });
+            var op = new Slider { Style = Ui.St("HFader"), Width = 80, Minimum = 0, Maximum = 100, VerticalAlignment = VerticalAlignment.Center, Focusable = false, ToolTip = "The picked stop's opacity" };
+            var opText = new TextBlock { Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), MinWidth = 30 };
+            opRow.Children.Add(op); opRow.Children.Add(opText);
+            bool inner = false;
+            Action show = () =>
+            {
+                stopsEditor.Refresh(); var s = stops[stopsEditor.Selected];
+                sw.Background = CheckeredColor(s.Color);
+                inner = true; op.Value = Math.Round(Px.A(s.Color) / 2.55); opText.Text = Math.Round(Px.A(s.Color) / 2.55) + "%"; inner = false;
+            };
+            Action<int> pick = i =>
+            {
+                var s = stops[i]; var c = ColorDialog.Ask(this, s.Color, "Gradient stop colour");
+                if (c.HasValue) { s.Color = c.Value; save(); show(); }
+            };
+            stopsEditor.Changed += () => { save(); show(); };
+            stopsEditor.SelectionChanged += () => show();
+            stopsEditor.EditColor += pick;
+            sw.Click += (s, e) => pick(stopsEditor.Selected);
+            op.ValueChanged += (s, e) => { if (inner) return; var st = stops[stopsEditor.Selected]; st.Color = Px.WithAlpha(st.Color, (int)Math.Round(op.Value * 2.55)); opText.Text = Math.Round(op.Value) + "%"; save(); stopsEditor.InvalidateVisual(); sw.Background = CheckeredColor(st.Color); };
+            var rm = Ui.IconBtn("trash-can", "Remove the picked stop (a gradient keeps two)", () => { if (Gradients.Remove(stops, stopsEditor.Selected)) { save(); show(); } });
+            var rev = Ui.IconBtn("right-left", "Reverse the stops", () => { Gradients.Reverse(stops); save(); show(); });
+            var reset = Ui.IconBtn("rotate-left", "Start again from the primary and secondary colours", () => { stops.Clear(); stops.AddRange(Gradients.Default(T.Primary, T.Secondary)); stopsEditor.Selected = 0; save(); show(); });
+            foreach (var b in new[] { rm, rev, reset }) b.VerticalAlignment = VerticalAlignment.Center;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 10, 0) };
+            row.Children.Add(stopsEditor); row.Children.Add(sw); row.Children.Add(opRow); row.Children.Add(rm); row.Children.Add(rev); row.Children.Add(reset);
+            options.Children.Add(row);
+            show();
+        }
+        public GradientStopsEditor StopsEditor { get { return stopsEditor; } }
+
         // ---- v1.2: the free transform's bar - its size and angle as numbers, Apply (the one accent action) and Cancel
         void TransformOptions()
         {
-            var x = Host.Transform;
+            var x = Host.Transform; barKind = x.Kind;
             options.Children.Add(new TextBlock { Text = x.OutlineOnly ? "Transform selection" : "Free transform", FontWeight = FontWeights.SemiBold, Foreground = Ui.Res("Text"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), MinWidth = 96 });
-            xfW = NumEntry("Width", "%", v => Host.SetTransform(v, null, null));
-            xfH = NumEntry("Height", "%", v => Host.SetTransform(null, v, null));
-            xfA = NumEntry("Angle", "\u00B0", v => Host.SetTransform(null, null, v));
+            // v1.5: the kind - quiet pills, the picked one lit
+            var kinds = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 10, 0) };
+            foreach (var k in new[] { TransformKind.Free, TransformKind.Skew, TransformKind.Perspective, TransformKind.Warp })
+            {
+                var kk = k;
+                var tips = new Dictionary<TransformKind, string> { { TransformKind.Free, "Scale and turn" }, { TransformKind.Skew, "Slant: drag an edge's middle" }, { TransformKind.Perspective, "Move each corner on its own" }, { TransformKind.Warp, "Bend with a grid of handles" } };
+                var pill = new ToggleButton { Content = k == TransformKind.Free ? "Scale" : k.ToString(), Style = Ui.St("Pill"), IsChecked = x.Kind == k, Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(10, 4, 10, 4), Focusable = false, ToolTip = tips[k] };
+                pill.Click += (s, e) => { Host.SetTransformKind(kk); BuildOptions(); };
+                kinds.Children.Add(pill);
+            }
+            options.Children.Add(kinds);
+            xfW = xfH = xfA = null;
+            switch (x.Kind)
+            {
+                case TransformKind.Skew:
+                    xfW = NumEntry("Skew across", "\u00B0", v => Host.SetTransformSkew(v, null));
+                    xfH = NumEntry("Skew down", "\u00B0", v => Host.SetTransformSkew(null, v));
+                    xfA = NumEntry("Angle", "\u00B0", v => Host.SetTransform(null, null, v));
+                    break;
+                case TransformKind.Perspective:
+                    xfW = NumEntry("Top edge", "%", v => Host.SetTransformKeystone(v, null));
+                    xfH = NumEntry("Left edge", "%", v => Host.SetTransformKeystone(null, v));
+                    break;
+                case TransformKind.Warp:
+                    xfW = NumEntry("Bend", "%", v => Host.SetTransformBend(v));
+                    break;
+                default:
+                    xfW = NumEntry("Width", "%", v => Host.SetTransform(v, null, null));
+                    xfH = NumEntry("Height", "%", v => Host.SetTransform(null, v, null));
+                    xfA = NumEntry("Angle", "\u00B0", v => Host.SetTransform(null, null, v));
+                    break;
+            }
             UpdateTransformFields();
             var apply = Ui.AccentBtn("Apply", () => Host.ApplyTransform()); apply.ToolTip = "Apply (Enter)"; apply.Margin = new Thickness(6, 0, 0, 0); apply.MinWidth = 80;
             var cancel = Ui.GhostBtn("Cancel", "Put it back (Esc)", () => Host.CancelTransform()); cancel.Margin = new Thickness(6, 0, 0, 0);
             options.Children.Add(apply); options.Children.Add(cancel);
             SpaceRows();
         }
+        TransformKind barKind;
         TextBox NumEntry(string label, string unit, Action<double> set)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 0) };
@@ -448,15 +568,31 @@ namespace HallowPaint
         void UpdateTransformFields()
         {
             var x = Host.Transform; if (x == null || xfW == null) return;
-            Action<TextBox, double, int> put = (t, v, dec) => { if (!t.IsKeyboardFocused) t.Text = Math.Round(v, dec).ToString(); };
-            put(xfW, x.Sx * 100, 1); put(xfH, x.Sy * 100, 1); put(xfA, x.Angle * 180 / Math.PI, 1);
+            Action<TextBox, double, int> put = (t, v, dec) => { if (t != null && !t.IsKeyboardFocused) t.Text = Math.Round(v, dec).ToString(); };
+            switch (x.Kind)
+            {
+                case TransformKind.Skew: put(xfW, x.SkewX * 180 / Math.PI, 1); put(xfH, x.SkewY * 180 / Math.PI, 1); put(xfA, x.Angle * 180 / Math.PI, 1); break;
+                case TransformKind.Perspective: put(xfW, x.KeyTop, 1); put(xfH, x.KeyLeft, 1); break;
+                case TransformKind.Warp: put(xfW, x.Bend, 0); break;
+                default: put(xfW, x.Sx * 100, 1); put(xfH, x.Sy * 100, 1); put(xfA, x.Angle * 180 / Math.PI, 1); break;
+            }
         }
         void OnTransformChanged()
         {
-            if (Host.Transforming != transformBar) { BuildOptions(); RefreshStatus(); RefreshHistory(); return; }
+            if (Host.Transforming != transformBar || (Host.Transforming && Host.Transform.Kind != barKind)) { BuildOptions(); RefreshStatus(); RefreshHistory(); return; }
             UpdateTransformFields();
         }
         public const string TransformHint = "Drag a handle to scale (Shift keeps the ratio, Alt from the centre), outside the box to turn (Shift: 15 degree steps), inside to move. Arrows nudge. Enter applies, Esc cancels.";
+        public static string TransformHintFor(TransformKind k)
+        {
+            switch (k)
+            {
+                case TransformKind.Skew: return "Drag an edge's round handle to slant it (Shift: 5 degree steps); corners scale, outside the box turns. Enter applies, Esc cancels.";
+                case TransformKind.Perspective: return "Drag a corner to pull it on its own; inside the shape moves it. Arrows nudge. Enter applies, Esc cancels.";
+                case TransformKind.Warp: return "Drag any of the 16 handles to bend the picture; inside moves it, Bend arcs it. Enter applies, Esc cancels.";
+                default: return TransformHint;
+            }
+        }
         public void FreeTransform(bool outlineOnly) { if (Host.Transforming) return; Host.StartTransform(outlineOnly); }
 
         // ---- v1.2: the "..." beside a brush's options: spacing, scatter, pressure to opacity (and recolour's hardness)
@@ -668,7 +804,7 @@ namespace HallowPaint
         {
             var n = (name ?? "").ToLowerInvariant();
             string[][] map = {
-                new[] { "fade", "circle-half-stroke" }, new[] { "transform", "expand" }, new[] { "move layer", "layer-group" }, new[] { "move", "tool-move" }, new[] { "nudge", "tool-move" }, new[] { "brush", "tool-brush" }, new[] { "pencil", "tool-pencil" }, new[] { "eraser", "eraser" }, new[] { "erase", "eraser" },
+                new[] { "fade", "circle-half-stroke" }, new[] { "transform", "expand" }, new[] { "skew", "expand" }, new[] { "perspective", "expand" }, new[] { "warp", "expand" }, new[] { "text", "font" }, new[] { "frame", "image" }, new[] { "animation", "image" }, new[] { "move layer", "layer-group" }, new[] { "move", "tool-move" }, new[] { "nudge", "tool-move" }, new[] { "brush", "tool-brush" }, new[] { "pencil", "tool-pencil" }, new[] { "eraser", "eraser" }, new[] { "erase", "eraser" },
                 new[] { "gradient", "tool-gradient" }, new[] { "fill", "tool-bucket" }, new[] { "line", "tool-line" }, new[] { "arrow", "tool-arrow" }, new[] { "rectangle select", "tool-sel-rect" },
                 new[] { "ellipse select", "tool-sel-ellipse" }, new[] { "rectangle", "tool-rect" }, new[] { "ellipse", "tool-ellipse" }, new[] { "text", "font" }, new[] { "lasso", "tool-lasso" },
                 new[] { "wand", "wand-magic-sparkles" }, new[] { "colour range", "wand-magic-sparkles" },
@@ -751,7 +887,7 @@ namespace HallowPaint
             layerOpacity.Value = Math.Round(a.Opacity / 2.55); layerOpacityText.Text = Math.Round(a.Opacity / 2.55) + "%";
             layerBlend.SelectedIndex = (int)a.Mode;
             refreshing = false;
-            if (T.Tool == "move") BuildOptions();
+            if (T.Tool == "move" || T.Tool == "text") BuildOptions();
         }
         UIElement LayerRow(Layer l, int index)
         {
@@ -766,7 +902,7 @@ namespace HallowPaint
             var thumbBorder = new Border { Child = img, BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), Margin = new Thickness(2, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Background = Brushes.White };
             var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             names.Children.Add(new TextBlock { Text = l.Name, Foreground = Ui.Res("Text"), FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis });
-            var info = Math.Round(l.Opacity / 2.55) + "%" + (l.Mode != BlendMode.Normal ? " - " + l.Mode : "") + (l.Visible ? "" : " - hidden");
+            var info = (l.Text != null ? "Text - " : "") + Math.Round(l.Opacity / 2.55) + "%" + (l.Mode != BlendMode.Normal ? " - " + l.Mode : "") + (Doc.Animated ? " - " + l.Delay + " ms" : "") + (l.Visible ? "" : " - hidden");   // v1.5: text, frame delay
             names.Children.Add(new TextBlock { Text = info, Foreground = Ui.Res("Muted"), FontSize = 11 });
             Grid.SetColumn(thumbBorder, 1); Grid.SetColumn(names, 2);
             g.Children.Add(eye); g.Children.Add(thumbBorder); g.Children.Add(names);
@@ -798,11 +934,18 @@ namespace HallowPaint
             var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4); b.Freeze(); return b;
         }
         void RefreshThumbs() { if (Doc == null) return; foreach (var kv in thumbs) kv.Value.Source = Thumb(kv.Key.S, 100, 72); }
+        // v1.5: Layers > Animation - saving as .gif writes each visible layer as a frame (bottom first), with its delay
+        public void ToggleAnimation()
+        {
+            Host.Settle();
+            Doc.Animated = !Doc.Animated; Doc.History.MarkDirty(); RefreshLayers();
+            C.Flash("image", Doc.Animated ? "Animation on: save as .gif and each visible layer becomes a frame (bottom first). Layer properties sets a frame's delay." : "Animation off: a .gif saves the picture flattened.", 5);
+        }
         void RenameLayer(Layer l)
         {
             var r = LayerDialog.Ask(this, l);
             if (r == null) return;
-            Adjust.SetLayerProps(Doc, l, r.Name, r.Opacity, r.Mode, r.Visible, "Layer properties");
+            Adjust.SetLayerProps(Doc, l, r.Name, r.Opacity, r.Mode, r.Visible, r.Delay, "Layer properties");
         }
 
         // ---- status bar
@@ -822,7 +965,7 @@ namespace HallowPaint
             stSize.Text = Doc.W + " x " + Doc.H + " px  -  " + Doc.Layers.Count + (Doc.Layers.Count == 1 ? " layer" : " layers");
             stSel.Text = Doc.Sel == null ? "" : "Selection " + Doc.Sel.Bounds.W + " x " + Doc.Sel.Bounds.H;
             stMem.Text = "Undo " + Doc.History.UndoCount + "  -  " + Sizes.Mb(Doc.History.Bytes);
-            stTool.Text = Host.Transforming ? TransformHint : ToolInfo.Get(T.Tool).Hint;
+            stTool.Text = Host.Transforming ? TransformHintFor(Host.Transform.Kind) : ToolInfo.Get(T.Tool).Hint;
         }
         void RefreshZoom()
         {
@@ -899,7 +1042,7 @@ namespace HallowPaint
             if (saveAs || path == null || ImageIO.Kind(path) == "ico" || cantWrite)
             {
                 var formats = ImageIO.SaveFormats(Codecs.Live);
-                var kind = Doc.Layers.Count > 1 ? "hpaint" : path == null ? "png" : ImageIO.Kind(path);
+                var kind = Doc.Animated && Doc.Layers.Count > 1 ? "gif" : Doc.Layers.Count > 1 ? "hpaint" : path == null ? "png" : ImageIO.Kind(path);
                 if (formats.All(f => f.Kind != kind)) kind = "png";
                 var ext = formats.First(f => f.Kind == kind).Ext;
                 var dlg = new Microsoft.Win32.SaveFileDialog { Filter = ImageIO.SaveFilterFor(formats), FileName = System.IO.Path.GetFileNameWithoutExtension(Doc.Name) + ext, AddExtension = true, OverwritePrompt = true };
@@ -919,7 +1062,9 @@ namespace HallowPaint
                 if (ImageIO.Kind(path) == "ico") { C.Flash("file-export", "Saved the icon (7 sizes, 16 to 256 px).", 3); return true; }
                 Doc.Path = path; Doc.History.MarkSaved(); C.AddRecent(path); RefreshTitle(); RefreshTabs();
                 var kind = ImageIO.Kind(path);
-                if (Doc.Layers.Count > 1 && kind != "hpaint") C.Flash("layer-group", "Saved flattened. Save as .hpaint to keep the layers.", 4);
+                if (kind == "gif" && Doc.Animated && Doc.Layers.Count > 1) { int nf = GifAnim.FrameLayers(Doc).Count; C.Flash("image", "Saved an animated GIF (" + nf + (nf == 1 ? " frame" : " frames") + "). Save as .hpaint to keep the layers' own settings too.", 4); }
+                else if (kind == "gif" && Doc.Layers.Count > 1) C.Flash("layer-group", "Saved flattened. Turn on Layers > Animation to save each layer as a frame.", 5);
+                else if (Doc.Layers.Count > 1 && kind != "hpaint") C.Flash("layer-group", "Saved flattened. Save as .hpaint to keep the layers.", 4);
                 else if (Doc.Meta != null && C.S.KeepMetadata && kind != "hpaint" && !ImageIO.LastSaveKeptMeta) C.Flash("floppy-disk", "Saved. Hallow Paint can't put the photo details (camera, date, location) into a " + StartList.KindLabel(path) + " file, so they were left out.", 4);
                 else C.Flash("floppy-disk", "Saved.", 1.5);
                 return true;
@@ -961,6 +1106,8 @@ namespace HallowPaint
             bool inText = Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox;
             if (inText && !(ctrl && (key == Key.S || key == Key.O || key == Key.N))) return;   // typing in a box: the box gets the keys
             // v1.4: tabs - Ctrl+Tab / Ctrl+Shift+Tab (or Ctrl+PageDown / PageUp) cycle, Ctrl+W closes the picture
+            // v1.5: Ctrl+Shift+PageUp / PageDown move the picture's tab left / right
+            if (ctrl && shift && (key == Key.PageDown || key == Key.PageUp)) { e.Handled = true; if (!Host.Busy && cur != null) MoveTab(tabs.IndexOf(cur), tabs.IndexOf(cur) + (key == Key.PageUp ? -1 : 1)); return; }
             if (ctrl && (key == Key.Tab || key == Key.PageDown || key == Key.PageUp)) { e.Handled = true; if (!Host.Busy) CycleTab(key == Key.PageUp || (key == Key.Tab && shift) ? -1 : 1); return; }
             if (StartShown)
             {
@@ -1034,7 +1181,7 @@ namespace HallowPaint
                 case Key.Delete: EraseSelection(); return;
                 case Key.Back: FillSelection(); return;
                 case Key.Escape: if (Host.EditingText) Host.CancelText(); else if (Doc.Sel != null) Doc.SetSelection(null, "Deselect"); return;
-                case Key.Enter: if (Host.EditingText) Host.CommitText(); return;
+                case Key.Enter: if (Host.EditingText) Host.CommitText(); else if (Doc.ActiveLayer.Text != null) { SelectTool("text"); Host.EditTextLayer(Doc.ActiveLayer); } return;   // v1.5: Enter edits a text layer
                 case Key.X: SwapColors(); return;
                 case Key.D: ResetColors(); return;
                 case Key.OemOpenBrackets: T.Brush.Size = Math.Max(1, Math.Round(T.Brush.Size / 1.2)); BuildOptions(); C.SaveToolState(T); Host.View.InvalidateVisual(); return;

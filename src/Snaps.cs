@@ -4,6 +4,7 @@
 // free transform, the history panel, the selection / colour range / fade dialogs, the brush's "..." panel, the narrowest window.
 // v1.4: tabs, the start page (with made-up recent pictures, and empty), the print dialog.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -62,6 +63,7 @@ namespace HallowPaint
                 var sn = new SettingsWindow(c, "about"); Snap.Save(sn, Path.Combine(dir, "settings-about-narrow-" + look + ".png"), 560, 0);
                 New12(c, dir, look);
                 New14(c, dir, look);
+                New15(c, dir, look);
             }
         }
 
@@ -139,6 +141,53 @@ namespace HallowPaint
             var pd = new PrintSetupDialog(w); Snap.Save(pd, Path.Combine(dir, "print-fit-" + look + ".png"), pd.Width, 0);
             var big = Document.FromSurface(Gradient(4000, 1500, 0xFF2FB86B, 0xFF1E8E8E), "Background"); w.AddTab(big);
             var pa = new PrintSetupDialog(w); pa.Fit = false; pa.RefreshPreview(); Snap.Save(pa, Path.Combine(dir, "print-actual-" + look + ".png"), pa.Width, 0);
+        }
+        // ---- v1.5: text layers, custom gradient stops, skew / perspective / warp, an animated GIF's frames, layer delay
+        static void New15(Controller c, string dir, string look)
+        {
+            Func<string, string> P = n => Path.Combine(dir, "v15-" + n + "-" + look + ".png");
+            // a text layer being edited again (the bar shows its style)
+            var d = Demo(); var w = new MainWindow(c, d);
+            var tl = TextLayers.Add(d, new TextInfo { Text = "Hallow hills\nsummer trip", Font = "Georgia", Size = 64, Bold = true, Color = 0xFFFFFFFF, Antialias = true, Align = 1, X = 520, Y = 120 });
+            w.SelectTool("text"); w.RefreshLayers(); w.BuildOptions();
+            Snap.Save(w, P("text-picked"), 1360, 860);
+            Snap.Save(w, P("text-picked-narrow"), 1024, 700);
+            w.Host.EditTextLayer(tl);
+            Snap.Save(w, P("text-editing"), 1360, 860);
+            Snap.Save(w, P("text-editing-narrow"), 1024, 700);
+            w.Host.CancelText();
+            // the gradient bar with custom stops
+            w.T.GradientCustom = true; w.T.GradientStops = new List<GradientStop> { new GradientStop(0, 0xFF1E3A8A), new GradientStop(0.45, 0xC0F590B8), new GradientStop(1, 0xFFFFE45C) };
+            w.SelectTool("gradient");
+            Snap.Save(w, P("gradient-stops"), 1360, 860);
+            Snap.Save(w, P("gradient-stops-narrow"), 1024, 700);
+            // the transform kinds
+            d.Active = 1; d.Sel = Selection.Rect(d.W, d.H, new PxRect(d.W / 6, d.H / 2, d.W / 2, d.H / 3));   // the shapes
+            w.SelectTool("move"); w.FreeTransform(false);
+            w.Host.SetTransformKind(TransformKind.Skew); w.Host.SetTransformSkew(18, -6);
+            Snap.Save(w, P("transform-skew"), 1360, 860);
+            Snap.Save(w, P("transform-skew-narrow"), 1024, 700);
+            w.Host.SetTransformKind(TransformKind.Free); w.Host.SetTransformKind(TransformKind.Perspective); w.Host.SetTransformKeystone(60, 100);
+            Snap.Save(w, P("transform-perspective"), 1360, 860);
+            Snap.Save(w, P("transform-perspective-narrow"), 1024, 700);
+            w.Host.SetTransformKind(TransformKind.Warp); w.Host.SetTransformBend(40);
+            Snap.Save(w, P("transform-warp"), 1360, 860);
+            Snap.Save(w, P("transform-warp-narrow"), 1024, 700);
+            w.Host.CancelTransform(); d.Sel = null;
+            // an animated GIF's frames as layers (made up here: eight frames of a bouncing dot)
+            var a = new Document(320, 240);
+            for (int k = 0; k < 8; k++)
+            {
+                var s = Gradient(320, 240, 0xFF1E3A8A, 0xFF4FD1E0);
+                int cx = 40 + k * 34, cy = 190 - (int)(Math.Abs(Math.Sin(k / 7.0 * Math.PI)) * 140);
+                for (int y = cy - 18; y < cy + 18; y++) for (int x = cx - 18; x < cx + 18; x++) if (x >= 0 && y >= 0 && x < 320 && y < 240 && (x - cx) * (x - cx) + (y - cy) * (y - cy) < 324) s.P[y * 320 + x] = 0xFFFFE45C;
+                a.Layers.Add(new Layer("Frame " + (k + 1), s) { Delay = k == 7 ? 400 : 80 });
+            }
+            a.Animated = true; a.Active = 7; a.Path = @"C:\Pictures\Bouncing dot.gif"; a.RecomposeAll(); a.History.Clear();
+            var w2 = new MainWindow(c, a); w2.SelectTool("brush");
+            Snap.Save(w2, P("gif-frames"), 1360, 860);
+            Snap.Save(w2, P("gif-frames-narrow"), 1024, 700);
+            var ld = new LayerDialog(w2, a.Layers[7]); Snap.Save(ld, P("layer-delay"), ld.Width, 0);
         }
         static Surface Gradient(int W, int H, uint a, uint b)
         {

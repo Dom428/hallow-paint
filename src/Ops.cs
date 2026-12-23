@@ -460,6 +460,7 @@ namespace HallowPaint
         public class TextStyle
         {
             public string Font = "Segoe UI"; public double Size = 32; public bool Bold, Italic; public uint Color = 0xFF000000; public bool Antialias = true;
+            public int Align;   // v1.5: 0 left, 1 centre, 2 right (text layers)
             public FormattedText Format(string text)
             {
                 var tf = new Typeface(new FontFamily(Font), Italic ? FontStyles.Italic : FontStyles.Normal, Bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal);
@@ -534,13 +535,18 @@ namespace HallowPaint
             public bool Drawn;
             public PxRect Draw(Point a, Point b, bool radial, uint c1, uint c2, double opacity)
             {
+                // the 256 colours along the way, mixed premultiplied (no dark fringe going to transparent)
+                var lut = new uint[256]; for (int i = 0; i < 256; i++) lut[i] = Px.Lerp(c1, c2, i);
+                return Draw(a, b, radial, lut, opacity);
+            }
+            // v1.5: any 256 colours along the way (multi-stop gradients, Gradients.Lut)
+            public PxRect Draw(Point a, Point b, bool radial, uint[] lut, double opacity)
+            {
                 if (Area.IsEmpty) return new PxRect();
                 bk.Ensure(Area); bk.RestoreAll(); Drawn = false;
                 double vx = b.X - a.X, vy = b.Y - a.Y, len2 = vx * vx + vy * vy;
                 if (len2 < 0.25) return Area;   // a click, not a drag: nothing yet
                 double len = Math.Sqrt(len2); int op = (int)Math.Round(Math.Max(0, Math.Min(1, opacity)) * 255);
-                // the 256 colours along the way, mixed premultiplied (no dark fringe going to transparent)
-                var lut = new uint[256]; for (int i = 0; i < 256; i++) lut[i] = Px.Lerp(c1, c2, i);
                 var r = Area; int W = s.W; var px = s.P; var m = sel;
                 Action<int> row = y =>
                 {
@@ -567,6 +573,10 @@ namespace HallowPaint
         public static UndoEntry Gradient(Document d, Point a, Point b, bool radial, uint c1, uint c2, double opacity)
         {
             var g = new GradientOp(d); var r = g.Draw(a, b, radial, c1, c2, opacity); var e = g.End(); d.Touch(r); return e;
+        }
+        public static UndoEntry Gradient(Document d, Point a, Point b, bool radial, List<GradientStop> stops, double opacity)
+        {
+            var g = new GradientOp(d); var r = g.Draw(a, b, radial, Gradients.Lut(stops), opacity); var e = g.End(); d.Touch(r); return e;
         }
     }
 }

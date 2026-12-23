@@ -67,6 +67,7 @@ namespace HallowPaint.Tests
                 CrashAndManifest();
                 New12();
                 New14();
+                New15();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Family.Stopping = true;
@@ -681,6 +682,7 @@ namespace HallowPaint.Tests
             Ok(h.TextEditor == null && d.History.UndoCount == before + 1 && Enumerable.Range(20, 40).Any(x => P(d, x, 110) != 0xFFFFFFFF), "canvas: clicking elsewhere commits the text into the layer");
             w.SelectTool("text"); h.PointerDown(L, new Point(20, 20), 1, none); h.TextEditor.Text = "gone"; h.CancelText();
             Ok(h.TextEditor == null && d.History.UndoCount == before + 1, "canvas: Esc cancels the text (nothing added)");
+            d.Active = 0;   // v1.5: the text went onto a layer of its own (now picked) - the picker samples the painted layer
             w.SelectTool("picker"); h.PointerDown(R, new Point(115, 20), 1, none); h.PointerUp(R);
             Ok(w.T.Secondary == 0xFFFF0000, "canvas: colour picker (right click = secondary)");
             w.T.Secondary = 0xFF0000FF;

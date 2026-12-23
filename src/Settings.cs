@@ -69,6 +69,10 @@ namespace HallowPaint
         // v1.4
         [DataMember] public bool KeepMetadata = true;          // photo details (EXIF / GPS / XMP) go into saved files where the format allows
         [DataMember] public string PrintSize = "fit";           // fit (to the page) / actual (the picture's own size)
+        // v1.5
+        public const string DefaultStops = "0:#FF1E3A8A;0.5:#FFF590B8;1:#FFFFE45C";
+        [DataMember] public string GradientStops = DefaultStops;   // the custom gradient's stops (position:#AARRGGBB;...)
+        [DataMember] public string TextAlign = "left";
 
         [OnDeserializing] void Defaults(StreamingContext c)
         {
@@ -77,7 +81,7 @@ namespace HallowPaint
             BlurStrength = 6; PixelBlock = 12; ShapeStyle = "outline"; Font = "Segoe UI"; FontSize = 36; PixelGrid = true; JpegQuality = 92; WinW = 1360; WinH = 860; Tool = "brush";
             BrushSpacing = 15; BrushScatter = 0; SelFeather = 0; SelSmooth = true; GradientType = "linear"; GradientColors = "secondary"; GradientOpacity = 100;
             SmudgeStrength = 50; RecolorTolerance = 30; RecolorSample = "start"; SideTab = "layers";
-            KeepMetadata = true; PrintSize = "fit";
+            KeepMetadata = true; PrintSize = "fit"; GradientStops = DefaultStops; TextAlign = "left";
         }
         public static bool Frozen;   // --snap: never written
         public static string FilePath { get { return Path.Combine(Paths.Dir, "settings.json"); } }
@@ -104,7 +108,8 @@ namespace HallowPaint
             JpegQuality = Math.Max(10, Math.Min(100, JpegQuality)); UndoMemoryMB = Math.Max(0, Math.Min(64 * 1024, UndoMemoryMB));
             Look = HallowPaint.Look.Normalize(Look);
             BrushSpacing = Math.Max(1, Math.Min(200, BrushSpacing)); BrushScatter = Math.Max(0, Math.Min(200, BrushScatter)); SelFeather = Math.Max(0, Math.Min(250, SelFeather));
-            if (GradientType != "radial") GradientType = "linear"; if (GradientColors != "transparent") GradientColors = "secondary";
+            if (GradientType != "radial") GradientType = "linear"; if (GradientColors != "transparent" && GradientColors != "custom") GradientColors = "secondary";
+            if (Gradients.Parse(GradientStops) == null) GradientStops = DefaultStops; TextAlign = TextInfo.AlignName(TextInfo.ParseAlign(TextAlign));
             GradientOpacity = Math.Max(1, Math.Min(100, GradientOpacity)); SmudgeStrength = Math.Max(1, Math.Min(100, SmudgeStrength)); RecolorTolerance = Math.Max(0, Math.Min(100, RecolorTolerance));
             if (RecolorSample != "secondary") RecolorSample = "start"; if (SideTab != "history") SideTab = "layers";
             if (PrintSize != "actual") PrintSize = "fit";

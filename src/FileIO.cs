@@ -46,6 +46,13 @@ namespace HallowPaint
         {
             Guard(path);
             if (string.Equals(Path.GetExtension(path), ".hpaint", StringComparison.OrdinalIgnoreCase)) { var d = Hpaint.Load(path); d.Path = path; return d; }
+            // v1.5: an animated GIF opens with one layer per frame
+            if (Kind(path) == "gif")
+            {
+                Document anim = null;
+                try { using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) anim = GifAnim.Open(f); } catch { anim = null; }   // a problem shows below, from the normal decode
+                if (anim != null) { anim.Path = path; anim.MetaKind = "gif"; return anim; }
+            }
             Surface s; BitmapFrame frame;
             try { using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) s = Decode(f, out frame); }
             catch (Exception e)
@@ -127,6 +134,7 @@ namespace HallowPaint
             WriteAtomically(path, f =>
             {
                 if (kind == "hpaint") { Hpaint.Write(doc, f); return; }
+                if (kind == "gif" && doc.Animated && doc.Layers.Count > 1) { GifAnim.Write(doc, f); return; }   // v1.5
                 var flat = doc.Flatten();
                 if (kind == "ico") { WriteIco(flat, f, IcoSizes); return; }
                 var meta = keepMeta ? PhotoMeta.For(doc.Meta, doc.MetaKind, kind, doc.W, doc.H) : null;
@@ -231,12 +239,16 @@ namespace HallowPaint
                 for (int i = 0; i < d.Layers.Count; i++)
                 {
                     var l = d.Layers[i]; var name = "layers/" + i + ".png";
-                    layers.Add(new Dictionary<string, object> { { "name", l.Name }, { "file", name }, { "opacity", l.Opacity }, { "blend", Layer.ModeName(l.Mode) }, { "visible", l.Visible } });
+                    var lj = new Dictionary<string, object> { { "name", l.Name }, { "file", name }, { "opacity", l.Opacity }, { "blend", Layer.ModeName(l.Mode) }, { "visible", l.Visible } };
+                    // v1.5 (older versions skip these): the editable text, the GIF frame delay
+                    if (l.Text != null) lj["text"] = TextLayers.ToJson(l.Text);
+                    if (l.Delay != Layer.DefaultDelay) lj["delay"] = l.Delay;
+                    layers.Add(lj);
                     var e = z.CreateEntry(name, CompressionLevel.NoCompression);   // PNG is compressed already
                     using (var s = e.Open()) WritePng(l.S, s);
                 }
                 var json = new JavaScriptSerializer().Serialize(new Dictionary<string, object> {
-                    { "format", "hpaint" }, { "version", Version }, { "app", "Hallow Paint " + Program.Version }, { "width", d.W }, { "height", d.H }, { "active", d.Active }, { "layers", layers } });
+                    { "format", "hpaint" }, { "version", Version }, { "app", "Hallow Paint " + Program.Version }, { "width", d.W }, { "height", d.H }, { "active", d.Active }, { "animation", d.Animated }, { "layers", layers } });
                 using (var w = new StreamWriter(z.CreateEntry("hpaint.json").Open())) w.Write(json);
                 double k = Math.Min(1.0, 256.0 / Math.Max(d.W, d.H));
                 var flat = d.Flatten(); var prev = k < 1 ? Adjust.Resize(flat, Math.Max(1, (int)(d.W * k)), Math.Max(1, (int)(d.H * k)), Adjust.Resampling.Bicubic) : flat;
@@ -283,9 +295,12 @@ namespace HallowPaint
                     l.Opacity = Math.Max(0, Math.Min(255, Num(lj, "opacity", 255)));
                     l.Mode = Layer.ParseMode(lj.ContainsKey("blend") ? lj["blend"] as string : null);
                     l.Visible = !lj.ContainsKey("visible") || !(lj["visible"] is bool) || (bool)lj["visible"];
+                    if (lj.ContainsKey("text")) l.Text = TextLayers.FromJson(lj["text"]);   // v1.5 (the saved picture stays as it is)
+                    l.Delay = Math.Max(10, Math.Min(60000, Num(lj, "delay", Layer.DefaultDelay)));
                     d.Layers.Add(l);
                 }
                 d.Active = Num(j, "active", d.Layers.Count - 1);
+                d.Animated = j.ContainsKey("animation") && j["animation"] is bool && (bool)j["animation"];
                 d.RecomposeAll();
                 return d;
             }

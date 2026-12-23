@@ -74,6 +74,21 @@ namespace HallowPaint
         public void Push(UndoEntry e)
         {
             if (e == null) return;
+            // v1.5: a pixel step on a text layer turns it into plain pixels first (its own step, so undo gives the editable text back)
+            if (e.Before == null && e.Patches.Count > 0)
+            {
+                var hit = doc.Layers.Where(l => l.Text != null && e.Patches.Any(p => p.S == l.S)).ToList();
+                if (hit.Count > 0)
+                {
+                    var before = doc.Capture(); foreach (var l in hit) l.Text = null;
+                    PushOne(new UndoEntry { Name = "Text to pixels", Before = before, After = doc.Capture() });
+                    doc.FireStructure();
+                }
+            }
+            PushOne(e);
+        }
+        void PushOne(UndoEntry e)
+        {
             foreach (var u in undone) bytes -= u.Bytes;
             if (undone.Contains(savedAt)) savedKnown = false;
             undone.Clear();
@@ -147,7 +162,16 @@ namespace HallowPaint
         {
             if (done.Count < 2) return null;
             var a = done[done.Count - 2]; var b = done[done.Count - 1];
-            if (a.Before != null || b.Before != null || a == savedAt) return null;
+            if (a == savedAt) return null;
+            // v1.5: two layer-structure steps (text nudges) become one: the first one's before, the last one's after
+            if (a.Before != null && b.Before != null && a.Patches.Count == 0 && b.Patches.Count == 0 && !a.HasSel && !b.HasSel)
+            {
+                var sm = new UndoEntry { Name = name ?? b.Name, Before = a.Before, After = b.After };
+                bytes -= a.Bytes + b.Bytes; done.RemoveRange(done.Count - 2, 2); done.Add(sm); bytes += sm.Bytes;
+                if (savedAt == b) savedAt = sm;
+                Fire(); return sm;
+            }
+            if (a.Before != null || b.Before != null) return null;
             var m = new UndoEntry { Name = name ?? b.Name, Dirty = a.Dirty.Union(b.Dirty) };
             m.Patches.AddRange(a.Patches); m.Patches.AddRange(b.Patches);
             m.HasSel = a.HasSel || b.HasSel; m.SelBefore = a.HasSel ? a.SelBefore : b.SelBefore; m.SelAfter = b.HasSel ? b.SelAfter : a.SelAfter;

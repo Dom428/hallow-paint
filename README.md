@@ -4,6 +4,27 @@ A better MS Paint for Windows 11 - Paint.NET-lite, gamer-friendly, part of the H
 adjustments with a live preview, and big pictures (8K) that stay smooth. One small exe, no install of anything else (.NET
 Framework 4.8 and WPF ship with Windows), dark and light, the Hallow accent.
 
+**New in 1.5** (editable text, multi-stop gradients, skew / perspective / warp, animated GIFs):
+- **Editable text layers**: the text tool puts its words on a layer of their own (named after them, marked "Text" in the Layers
+  list). Click the words later - or Layers > Edit text, or Enter - to type into them again; the bar shows and changes their font,
+  size, bold / italic (Ctrl+B / Ctrl+I while typing), **alignment** (left / centre / right), smoothing and colour (the primary).
+  With a text layer picked, the bar restyles it directly. Shift+click starts new text over old. The move tool and arrow keys move a
+  text layer and keep it editable; so do canvas size and crop. Painting, filters or turning / resizing the picture turn it into
+  plain pixels first (its own undo step "Text to pixels"), or do it yourself with Layers > Convert text to pixels. `.hpaint` keeps
+  text layers editable; every other format gets them flattened into the picture.
+- **Multi-stop gradients**: the gradient tool's Colours list has **Custom stops** - a strip in the bar where a click adds a stop,
+  dragging moves one, dragging it off the strip (or the bin) removes it, a double-click (or the swatch) picks its colour, and each
+  stop has its own **opacity**. Reverse and reset buttons; up to 16 stops, remembered in the settings. Linear or radial;
+  right-drag runs it backwards.
+- **Skew, perspective and warp** in the free transform (Ctrl+T): the bar picks **Scale** (as before), **Skew** (round handles on the
+  edges slant them; type the angles), **Perspective** (pull each corner on its own; type the top / left edge lengths for a keystone)
+  or **Warp** (a 4 x 4 grid of handles bends the picture; type a Bend % for an arc). Inside the shape moves it, arrows nudge, Enter
+  applies with bicubic resampling, Esc cancels, one undo step each.
+- **Animated GIFs**: opening one gives a layer per frame, each with its **frame delay** (shown in the Layers list, set in Layer
+  properties). Layers > **Animation** saves the visible layers as frames (bottom first) with their delays, looping; with it off a
+  GIF saves flattened as before. `.hpaint` keeps the delays.
+- **Drag tabs** along the strip to reorder them (or Ctrl+Shift+PageUp / PageDown).
+
 **New in 1.4** (tabs, a start page, more picture formats, printing):
 - **Tabs**: several pictures in one window. File > New / Open, drag and drop, the pipe's `open` and Hallow Capture's "Edit in Hallow
   Paint" open a tab in the last window used (a picture that's already open just comes to the front). Each tab keeps its own picture,
@@ -125,7 +146,9 @@ transparency; a copied image file also pastes.
 ## The .hpaint format
 
 A zip: `hpaint.json` (`format`, `version` 1, `app`, `width`, `height`, `active`, `layers`: `name`, `file`, `opacity` 0-255,
-`blend` normal | multiply | screen | overlay, `visible`), `layers/<n>.png` (straight-alpha PNG per layer, bottom first) and
+`blend` normal | multiply | screen | overlay, `visible`; since 1.5 also `text` for an editable text layer - `text`, `font`, `size`,
+`bold`, `italic`, `color` #AARRGGBB, `align` left | center | right, `x`, `y`, `smooth` - and `delay` in ms; and `animation` at the
+top), `layers/<n>.png` (straight-alpha PNG per layer, bottom first, the text drawn) and
 `preview.png` (flattened, at most 256 px). Opening checks sizes, layer counts and entry sizes before allocating anything.
 
 ## Command line and the Hallow family
@@ -187,7 +210,8 @@ Ctrl+Shift+N / Ctrl+Shift+D new / duplicate layer, Ctrl+M merge down, Ctrl+] / C
 Ctrl+Shift+M curves, Ctrl+Shift+U hue / saturation, Ctrl+Shift+I invert, Ctrl+Shift+G black and white, F4 layer properties,
 Ctrl+T free transform (Ctrl+Alt+T the outline only; Enter applies, Esc cancels), arrow keys nudge, Ctrl+Alt+D feather.
 Tabs: Ctrl+Tab / Ctrl+Shift+Tab (or Ctrl+PageDown / PageUp) next / previous, Ctrl+W close (on the start page: back to the
-picture), Ctrl+P print.
+picture), Ctrl+Shift+PageUp / PageDown move the tab, Ctrl+P print. Text: Enter edits the picked text layer, Ctrl+Enter finishes,
+Ctrl+B / Ctrl+I bold / italic while typing.
 
 ## Performance (measured by the tests, 8K = 7680 x 4320, 2 layers, 24-thread desktop)
 
@@ -204,18 +228,21 @@ picture), Ctrl+P print.
 
 - 8-bit per channel, sRGB only, no colour management (ICC profiles are ignored on open), no CMYK, no 16/32-bit or HDR.
 - Four blend modes; no layer masks, adjustment layers, groups, layer styles, smart objects, or non-destructive effects.
-- Selections: no "refine edge" / select subject, no quick mask, no saved selections; free transform is scale / rotate / move
-  (no skew, perspective, distort or warp, no flip handles). No paths / pen tool, no patterns, no multi-stop gradients.
+- Selections: no "refine edge" / select subject, no quick mask, no saved selections; free transform scales, turns, skews, pulls
+  corners (perspective) and warps on a 4 x 4 grid (no puppet / liquify, no flip handles). No paths / pen tool, no patterns; gradients
+  are linear / radial only (no angle / diamond / noise gradients).
 - Brushes are round only (no textures, no pen tilt); smudge carries colour like a finger (no "finger painting" with the primary
-  colour). Shapes and text are rasterised when committed (no editable vector layers once committed).
+  colour). Shapes are rasterised when committed; text stays editable on its own layer (no text on a path, no per-letter styles -
+  one font, size and colour per text layer; no kerning / line-spacing controls).
 - Adjustments: the ones listed; no plugins, no effects gallery (noise, distort, artistic), curves are one RGB curve (no
   per-channel), levels has no per-channel / auto.
-- Files: first frame only of animated GIF / multi-page TIFF; GIF save is a single 256-colour frame; no PSD; WebP / HEIC / AVIF
+- Files: first page only of multi-page TIFF; animated GIF frames open as layers and save with their delays, but each frame is
+  256 colours (Windows' encoder) and full-canvas (no frame-by-frame optimising, no onion skin or playback); no PSD; WebP / HEIC / AVIF
   only with Microsoft's Store extensions installed, and saved only where Windows has an encoder (on most PCs HEIC yes, WebP / AVIF
   no); photo details are kept only for JPEG / TIFF / PNG (not in WebP / HEIC / AVIF, BMP, GIF, ICO or .hpaint). Printing is one
   page, fit or actual size (no tiling, no print-size in cm, no colour management).
 - Fill / magic wand on a whole 8K image takes ~0.4-0.5 s (single-threaded flood); global "contiguous off" is a full scan.
-- Tabs can't be dragged to reorder or between windows (right-click > "Move to a new window"); no history snapshots / branches, no macros, no plugin API.
+- Tabs drag to reorder but not between windows (right-click > "Move to a new window"); no history snapshots / branches, no macros, no plugin API.
 
 ## Build and test
 

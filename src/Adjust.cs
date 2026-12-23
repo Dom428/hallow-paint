@@ -320,7 +320,7 @@ namespace HallowPaint
         {
             if (nw == d.W && nh == d.H) return;
             var news = d.Layers.Select(l => Resize(l.S, nw, nh, mode)).ToList();
-            d.Structural("Resize image", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) d.Layers[i].S = news[i]; d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
+            d.Structural("Resize image", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Text = null; } d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
         }
         // anchor: 0..8 (row-major 3 x 3: 0 = top-left, 4 = centre, 8 = bottom-right); new area is transparent
         public static void CanvasSize(Document d, int nw, int nh, int anchor)
@@ -329,7 +329,7 @@ namespace HallowPaint
             int ax = anchor % 3, ay = anchor / 3;
             int ox = ax == 0 ? 0 : ax == 1 ? (nw - d.W) / 2 : nw - d.W, oy = ay == 0 ? 0 : ay == 1 ? (nh - d.H) / 2 : nh - d.H;
             var news = d.Layers.Select(l => Place(l.S, nw, nh, ox, oy)).ToList();
-            d.Structural("Canvas size", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) d.Layers[i].S = news[i]; d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
+            d.Structural("Canvas size", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Text = Shifted(d.Layers[i].Text, ox, oy); } d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
         }
         static Surface Place(Surface s, int nw, int nh, int ox, int oy)
         {
@@ -369,17 +369,17 @@ namespace HallowPaint
         {
             var news = d.Layers.Select(l => Rotate(l.S, quarters)).ToList();
             int nw = news[0].W, nh = news[0].H;
-            d.Structural(quarters == 1 ? "Rotate 90 right" : quarters == 3 ? "Rotate 90 left" : "Rotate 180", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) d.Layers[i].S = news[i]; d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
+            d.Structural(quarters == 1 ? "Rotate 90 right" : quarters == 3 ? "Rotate 90 left" : "Rotate 180", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Text = null; } d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
         }
         public static void FlipImage(Document d, bool horizontal)
         {
             var news = d.Layers.Select(l => Flip(l.S, horizontal)).ToList();
-            d.Structural(horizontal ? "Flip horizontal" : "Flip vertical", () => { for (int i = 0; i < d.Layers.Count; i++) d.Layers[i].S = news[i]; d.Sel = null; }, true);
+            d.Structural(horizontal ? "Flip horizontal" : "Flip vertical", () => { for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Text = null; } d.Sel = null; }, true);
         }
         public static void FlipLayer(Document d, bool horizontal)
         {
             var l = d.ActiveLayer; var n = Flip(l.S, horizontal);
-            d.Structural(horizontal ? "Flip layer horizontal" : "Flip layer vertical", () => l.S = n);
+            d.Structural(horizontal ? "Flip layer horizontal" : "Flip layer vertical", () => { l.S = n; l.Text = null; });
         }
         // crop every layer to the selection's bounds; pixels outside a non-rectangular selection become transparent
         public static void CropToSelection(Document d)
@@ -392,7 +392,7 @@ namespace HallowPaint
                 if (!sel.IsRect) for (int y = 0; y < r.H; y++) for (int x = 0; x < r.W; x++) o.P[y * r.W + x] = Ops.MoveOp.Lift(o.P[y * r.W + x], sel.M[(r.Y + y) * d.W + r.X + x]);
                 return o;
             }).ToList();
-            d.Structural("Crop to selection", () => { d.W = r.W; d.H = r.H; for (int i = 0; i < d.Layers.Count; i++) d.Layers[i].S = news[i]; d.Comp = new uint[r.W * r.H]; d.Sel = null; }, true);
+            d.Structural("Crop to selection", () => { d.W = r.W; d.H = r.H; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Text = sel.IsRect ? Shifted(d.Layers[i].Text, -r.X, -r.Y) : null; } d.Comp = new uint[r.W * r.H]; d.Sel = null; }, true);
         }
 
         // ---- layers
@@ -430,7 +430,7 @@ namespace HallowPaint
             var top = d.Layers[i]; var below = d.Layers[i - 1];
             var merged = below.S.Clone();
             if (top.Visible) Parallel.For(0, d.H, y => { int row = y * d.W; for (int x = 0; x < d.W; x++) merged.P[row + x] = Px.Over(merged.P[row + x], top.S.P[row + x], top.Opacity, top.Mode); });
-            d.Structural("Merge layer down", () => { below.S = merged; d.Layers.RemoveAt(i); d.Active = i - 1; });
+            d.Structural("Merge layer down", () => { below.S = merged; below.Text = null; d.Layers.RemoveAt(i); d.Active = i - 1; });
         }
         public static void Flatten(Document d)
         {
@@ -438,6 +438,20 @@ namespace HallowPaint
             var flat = d.Flatten();
             var l = new Layer("Background", flat);
             d.Structural("Flatten", () => { d.Layers = new List<Layer> { l }; d.Active = 0; });
+        }
+        // v1.5: a text layer moved with the canvas (canvas size, crop) stays editable
+        static TextInfo Shifted(TextInfo t, int dx, int dy) { if (t == null) return null; var o = t.Copy(); o.X += dx; o.Y += dy; return o; }
+        // v1.5: a layer's frame delay (animated GIF) - one undo step
+        public static void SetLayerDelay(Document d, Layer l, int ms)
+        {
+            ms = Math.Max(10, Math.Min(60000, ms)); if (l.Delay == ms) return;
+            d.Structural("Frame delay", () => l.Delay = ms);
+        }
+        public static void SetLayerProps(Document d, Layer l, string name, int opacity, BlendMode mode, bool visible, int delay, string undoName)
+        {
+            delay = Math.Max(10, Math.Min(60000, delay));
+            if (l.Name == name && l.Opacity == opacity && l.Mode == mode && l.Visible == visible && l.Delay == delay) return;
+            d.Structural(undoName, () => { l.Name = name; l.Opacity = Math.Max(0, Math.Min(255, opacity)); l.Mode = mode; l.Visible = visible; l.Delay = delay; });
         }
         public static void SetLayerProps(Document d, Layer l, string name, int opacity, BlendMode mode, bool visible, string undoName)
         {

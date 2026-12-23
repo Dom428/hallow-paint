@@ -5,6 +5,14 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.5 - EDITABLE TEXT, GRADIENT STOPS, SKEW / PERSPECTIVE / WARP, ANIMATED GIFS
+- Text stays editable: it goes on a text layer of its own; click the words later to change them, their font, size, bold /
+  italic, alignment and colour. Saved editable in .hpaint, flattened in other formats.
+- Gradients with any number of colour stops (Colours > Custom stops), each with its own opacity.
+- Free transform (Ctrl+T) can skew, pull each corner (perspective) or warp on a 4 x 4 grid - with handles or typed values.
+- Animated GIFs open as one layer per frame with its delay; Layers > Animation saves the layers back as frames.
+- Drag tabs to reorder them (or Ctrl+Shift+PageUp / PageDown).
+
 WHAT'S NEW IN 1.4 - TABS, START PAGE, MORE FORMATS, PRINT
 - Tabs: several pictures in one window. Ctrl+Tab switches, Ctrl+W or a middle-click closes, right-click a tab to move it to a
   window of its own. Each tab keeps its own undo, zoom and scroll.

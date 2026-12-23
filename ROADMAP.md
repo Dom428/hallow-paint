@@ -1,6 +1,13 @@
 # Hallow Paint roadmap
 
-## 1.4 (this release) - tabs, start page, formats, print
+## 1.5 (this release) - editable text, gradient stops, skew / perspective / warp, animated GIFs
+Editable text layers (font, size, bold / italic, alignment, colour; click the words to edit again; kept in .hpaint, flattened on
+export; turned into pixels by a pixel step, with its own undo step). Multi-stop gradients (add / move / remove stops, per-stop
+opacity, reverse; linear / radial). Skew, perspective and warp in the free transform (handles + typed values; bicubic on apply).
+Animated GIF: frames open as layers with their delays; Layers > Animation saves layers as looping frames. Drag tabs to reorder
+(and Ctrl+Shift+PageUp / PageDown).
+
+## 1.4 - tabs, start page, formats, print
 Tabs for several pictures in one window (each with its own undo and view; Ctrl+Tab, Ctrl+W, middle-click, "Move to a new
 window") and a start page with recent pictures and cached thumbnails (small, hashed names; a missing file drops off the list).
 WebP / HEIC / AVIF open through the codecs Windows has installed, found at run time (plain words when one is missing); HEIC also
@@ -33,16 +40,16 @@ status.json, recovery on quit, crash reports, updater, per-monitor DPI.
 - Brush tilt (a pen's tilt shaping the dab).
 - Multithreaded flood fill / magic wand for 8K+ pictures (today ~0.4-0.5 s).
 
-## 1.5 - layers and effects
+## 1.6 - layers and effects (next)
 - More blend modes (darken, lighten, color dodge / burn, difference, hue / saturation / color / luminosity).
 - Layer masks; adjustment layers (non-destructive levels / curves / hue).
 - Per-channel curves and levels, auto-level; noise, vignette, outline, drop shadow effects.
 
 ## Later
-- Drag tabs to reorder them or between windows.
-- Animated GIF frames as layers; WebP / AVIF saving where Windows gains an encoder (it picks them up by itself).
+- Drag tabs between windows.
+- Animated GIF: onion skin and playback, smaller files (frame diffs); WebP / AVIF saving where Windows gains an encoder.
 - Copy as PNG with transparency to more apps; a "Send to Hallow Capture history" action.
 - Hallow Capture integration both ways: Capture's "Edit in Hallow Paint" (Paint side is done - see README) and Paint's
   "Paste last capture".
-- Text on a path, editable text layers.
-- Skew / perspective / warp in the free transform; multi-stop gradients; saved selections.
+- Text on a path; per-letter styles, line spacing and kerning in text layers.
+- Saved selections; angle / diamond gradients; gradient presets.

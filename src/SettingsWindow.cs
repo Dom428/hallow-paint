@@ -100,11 +100,13 @@ namespace HallowPaint
                 "Free transform","Ctrl+T|Free transform (the selection, or the layer)", "Ctrl+Alt+T|Transform the selection outline only",
                 "Drag a handle|Scale (Shift keeps the ratio, Alt from the centre)", "Drag outside the box|Turn (Shift: 15 degree steps)",
                 "Arrow keys|Nudge 1 px (Shift = 10)", "Enter  Esc|Apply / cancel",
+                "Scale  Skew  Perspective  Warp|The bar picks how the handles work: slant an edge, pull each corner, or bend with a 4 x 4 grid",
+                "Text", "Click words|Edit a text layer again (Shift+click starts new text)", "Enter|Edit the picked text layer", "Ctrl+Enter  Esc|Finish typing / cancel", "Ctrl+B  Ctrl+I|Bold / italic while typing",
                 "Image and layers", "Ctrl+Shift+X|Crop to selection", "Ctrl+R  Ctrl+Shift+R|Resize / canvas size", "Ctrl+H  Ctrl+G  Ctrl+J|Rotate right / left / 180",
                 "Ctrl+Shift+N  Ctrl+Shift+D|New / duplicate layer", "Ctrl+M|Merge down", "Ctrl+]  Ctrl+[|Layer up / down", "Ctrl+Shift+F|Flatten", "F4|Layer properties",
                 "Adjustments", "Ctrl+L|Levels", "Ctrl+Shift+M|Curves", "Ctrl+Shift+U|Hue / saturation", "Ctrl+Shift+I|Invert colours", "Ctrl+Shift+G|Black and white",
                 "Files and tabs", "Ctrl+N  Ctrl+O|New / open (as a tab)", "Ctrl+S  Ctrl+Shift+S|Save / save as", "Ctrl+P|Print", "Ctrl+Tab  Ctrl+Shift+Tab|Next / previous tab (or Ctrl+PageDown / PageUp)",
-                "Ctrl+W|Close the picture (its tab); middle-click a tab closes it too", "Esc|Start page: back to your picture" };
+                "Ctrl+W|Close the picture (its tab); middle-click a tab closes it too", "Ctrl+Shift+PageUp / PageDown|Move the tab left / right (or drag it)", "Esc|Start page: back to your picture" };
             foreach (var r in rows)
             {
                 if (!r.Contains("|")) { var h = Ui.Label(r.ToUpperInvariant()); h.Margin = new Thickness(0, 12, 0, 4); sp.Children.Add(h); continue; }
