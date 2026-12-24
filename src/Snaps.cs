@@ -2,6 +2,7 @@
 // (no file is opened or saved, no pipe, no settings written, a fake clipboard). Main window with layers, every tool's options, the
 // adjustment dialogs, resize / canvas size / new image / colour / layer dialogs, settings pages and a zoomed-in pixel grid; v1.2:
 // free transform, the history panel, the selection / colour range / fade dialogs, the brush's "..." panel, the narrowest window.
+// v1.6: a sheet of all blend modes, the effects on a picture and their windows.
 // v1.4: tabs, the start page (with made-up recent pictures, and empty), the print dialog.
 using System;
 using System.Collections.Generic;
@@ -64,6 +65,7 @@ namespace HallowPaint
                 New12(c, dir, look);
                 New14(c, dir, look);
                 New15(c, dir, look);
+                New16(c, dir, look);
             }
         }
 
@@ -188,6 +190,36 @@ namespace HallowPaint
             Snap.Save(w2, P("gif-frames"), 1360, 860);
             Snap.Save(w2, P("gif-frames-narrow"), 1024, 700);
             var ld = new LayerDialog(w2, a.Layers[7]); Snap.Save(ld, P("layer-delay"), ld.Width, 0);
+        }
+        // ---- v1.6: every blend mode side by side, the effects on a picture, their windows
+        static void New16(Controller c, string dir, string look)
+        {
+            Func<string, string> P = n => Path.Combine(dir, "v16-" + n + "-" + look + ".png");
+            // the glow's layer in every mode, over the same picture
+            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5, Margin = new Thickness(12) };
+            foreach (BlendMode m in Enum.GetValues(typeof(BlendMode)))
+            {
+                var d = Document.FromSurface(Gradient(280, 180, 0xFF1E3A8A, 0xFFF1C27D), "Background"); Adjust.AddLayer(d);
+                for (int y = 0; y < 180; y++) for (int x = 0; x < 280; x++) if (x >= 40 && x < 240 && y >= 25 && y < 155) d.ActiveLayer.S[x, y] = Px.WithAlpha(ColorDialog.FromHsv((x - 40) * 1.79, 0.8, 0.9), Math.Min(255, (y - 25) * 4));
+                d.ActiveLayer.Mode = m; var cell = new System.Windows.Controls.StackPanel { Margin = new Thickness(6) };
+                cell.Children.Add(new System.Windows.Controls.Image { Source = ImageIO.ToBitmap(d.Flatten()), Width = 280, Height = 180 }); cell.Children.Add(Ui.Muted(Blend.Title(m))); grid.Children.Add(cell);
+            }
+            var sheet = new Window(); Ui.Prepare(sheet); sheet.Content = grid; Snap.Save(sheet, P("blend-modes"), 1500, 0);
+            // outline and shadow on the title and the shapes, noise and a vignette on the background
+            var e = Demo(); e.Sel = null; var w = new MainWindow(c, e);
+            e.Active = 3; Adjust.Apply(e, AdjustKind.Outline, new AdjustParams { Width = 5, Color = 0xFF3B1E5A }); Adjust.Apply(e, AdjustKind.DropShadow, new AdjustParams { Dx = 10, Dy = 12, Radius = 14, Opacity = 70 });
+            e.Active = 1; Adjust.Apply(e, AdjustKind.DropShadow, new AdjustParams { Dx = 14, Dy = 14, Radius = 20, Opacity = 60 });
+            e.Active = 0; Adjust.Apply(e, AdjustKind.Noise, new AdjustParams { Amount = 10 }); Adjust.Apply(e, AdjustKind.Vignette, new AdjustParams { Strength = 90, Size = 30 });
+            e.Active = 2; e.ActiveLayer.Mode = BlendMode.ColorDodge; e.TouchAll(); w.RefreshLayers();
+            Snap.Save(w, P("effects"), 1360, 860);
+            Snap.Save(w, P("effects-narrow"), 820, 640);
+            // the windows, with their live preview in the picture behind the last one
+            e = Demo(); e.Sel = null; e.Active = 1; w = new MainWindow(c, e);
+            foreach (var k in new[] { AdjustKind.Vignette, AdjustKind.Noise, AdjustKind.Outline, AdjustKind.DropShadow })
+            {
+                var dlg = new AdjustDialog(w, k); Snap.Save(dlg, P(k.ToString().ToLowerInvariant()), dlg.Width, 0); dlg.Preview.Cancel();
+            }
+            e.Active = 0; var none = new AdjustDialog(w, AdjustKind.Outline); Snap.Save(none, P("outline-no-room"), none.Width, 0); none.Preview.Cancel();
         }
         static Surface Gradient(int W, int H, uint a, uint b)
         {

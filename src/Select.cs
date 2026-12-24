@@ -123,17 +123,21 @@ namespace HallowPaint
         // Felzenszwalb & Huttenlocher's exact transform, one pass across and one down.
         static float[] Dist(Selection s, PxRect reg, bool toSelected)
         {
-            const float Inf = 1e20f;
             int w = reg.W, h = reg.H; var g = new float[w * h];
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
                     bool sel = s.M[(reg.Y + y) * s.W + reg.X + x] >= 128;
-                    g[y * w + x] = sel == toSelected ? 0 : Inf;
+                    g[y * w + x] = sel == toSelected ? 0 : Far;
                 }
-            Parallel.For(0, h, () => new Line(Math.Max(w, h)), (y, st, ln) => { ln.Run(g, y * w, 1, w); return ln; }, ln => { });
-            Parallel.For(0, w, () => new Line(Math.Max(w, h)), (x, st, ln) => { ln.Run(g, x, w, h); return ln; }, ln => { });
-            return g;
+            Distances(g, w, h, new ParallelOptions()); return g;
+        }
+        // v1.6: on its own (the outline effect uses it too): g holds 0 at the pixels to measure to and Far elsewhere
+        public const float Far = 1e20f;
+        public static void Distances(float[] g, int w, int h, ParallelOptions po)
+        {
+            Parallel.For(0, h, po, () => new Line(Math.Max(w, h)), (y, st, ln) => { ln.Run(g, y * w, 1, w); return ln; }, ln => { });
+            Parallel.For(0, w, po, () => new Line(Math.Max(w, h)), (x, st, ln) => { ln.Run(g, x, w, h); return ln; }, ln => { });
         }
         class Line
         {

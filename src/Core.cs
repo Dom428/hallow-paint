@@ -1,5 +1,5 @@
 // Hallow Paint - the image model: 32-bit straight-alpha pixels (uint 0xAARRGGBB, which is Bgra32 in memory), layers with opacity,
-// blend mode (normal / multiply / screen / overlay) and visibility, the composite, and a binary selection mask. Pure code - the tests
+// blend mode (v1.6: 13 of them, see Blend.cs) and visibility, the composite, and a binary selection mask. Pure code - the tests
 // check every number here exactly.
 using System;
 using System.Collections.Generic;
@@ -36,7 +36,8 @@ namespace HallowPaint
         public override string ToString() { return X + "," + Y + " " + W + "x" + H; }
     }
 
-    public enum BlendMode { Normal, Multiply, Screen, Overlay }
+    // v1.6: Darken and on. The order is the blend lists' order; Hue and on work on the whole colour instead of channel by channel.
+    public enum BlendMode { Normal, Multiply, Screen, Overlay, Darken, Lighten, ColorDodge, ColorBurn, Difference, Hue, Saturation, Color, Luminosity }
 
     public static class Px
     {
@@ -73,6 +74,11 @@ namespace HallowPaint
                 case BlendMode.Multiply: return Div255(cb * cs);
                 case BlendMode.Screen: return cb + cs - Div255(cb * cs);
                 case BlendMode.Overlay: return cb <= 127 ? Div255(2 * cs * cb) : 255 - Div255(2 * (255 - cs) * (255 - cb));
+                case BlendMode.Darken: return cb < cs ? cb : cs;
+                case BlendMode.Lighten: return cb > cs ? cb : cs;
+                case BlendMode.ColorDodge: return cb == 0 ? 0 : cb + cs >= 255 ? 255 : (cb * 255 + ((255 - cs) >> 1)) / (255 - cs);
+                case BlendMode.ColorBurn: return cb == 255 ? 255 : cb + cs <= 255 ? 0 : 255 - ((255 - cb) * 255 + (cs >> 1)) / cs;
+                case BlendMode.Difference: return cb > cs ? cb - cs : cs - cb;
                 default: return cs;
             }
         }
@@ -88,10 +94,11 @@ namespace HallowPaint
             int ao255 = sa * 255 + da * (255 - sa);       // 255 x the result alpha (exact)
             int k = (255 - sa) * da;
             uint o = (uint)Div255(ao255) << 24;
+            bool whole = mode >= BlendMode.Hue; uint bc = whole ? Blend.Color(mode, dst, src) : 0;   // v1.6
             for (int sh = 0; sh <= 16; sh += 8)
             {
                 int cs = (int)((src >> sh) & 255), cb = (int)((dst >> sh) & 255);
-                int bl = mode == BlendMode.Normal ? cs : BlendChannel(mode, cb, cs);
+                int bl = mode == BlendMode.Normal ? cs : whole ? (int)((bc >> sh) & 255) : BlendChannel(mode, cb, cs);
                 int csp = (255 - da) * cs + da * bl;     // 255 x Cs'
                 int num = sa * csp + k * cb;             // 255 x 255 x ao x Co
                 int co = (num + ao255 / 2) / ao255;
@@ -171,11 +178,8 @@ namespace HallowPaint
         public bool IsText { get { return Text != null; } }
         public Layer(string name, Surface s) { Name = name; S = s; }
         public Layer Duplicate(string name) { return new Layer(name, S.Clone()) { Opacity = Opacity, Mode = Mode, Visible = Visible, Text = Text, Delay = Delay }; }
-        public static string ModeName(BlendMode m) { return m.ToString().ToLowerInvariant(); }
-        public static BlendMode ParseMode(string s)
-        {
-            switch ((s ?? "").Trim().ToLowerInvariant()) { case "multiply": return BlendMode.Multiply; case "screen": return BlendMode.Screen; case "overlay": return BlendMode.Overlay; default: return BlendMode.Normal; }
-        }
+        public static string ModeName(BlendMode m) { return Blend.Name(m); }
+        public static BlendMode ParseMode(string s) { return Blend.Parse(s); }
     }
 
     public enum SelMode { Replace, Add, Subtract, Intersect }

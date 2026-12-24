@@ -18,14 +18,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Paint")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A better MS Paint: layers, brushes, selections, adjustments, big pictures that stay smooth")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace HallowPaint
 {
     public static class Program
     {
-        public const string Version = "1.5";
+        public const string Version = "1.6";
         [STAThread]
         public static int Main(string[] args)
         {

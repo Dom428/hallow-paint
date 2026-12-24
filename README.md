@@ -4,6 +4,18 @@ A better MS Paint for Windows 11 - Paint.NET-lite, gamer-friendly, part of the H
 adjustments with a live preview, and big pictures (8K) that stay smooth. One small exe, no install of anything else (.NET
 Framework 4.8 and WPF ship with Windows), dark and light, the Hallow accent.
 
+**New in 1.6** (more blend modes, effects):
+- **Nine more blend modes** for layers: darken, lighten, colour dodge, colour burn, difference, hue, saturation, colour and
+  luminosity (13 in all), in the Layers panel and in layer properties. They work with see-through layers, merge down, flatten and
+  every export; `.hpaint` keeps them. A 1.5 or older Hallow Paint opens such a file but shows those layers as normal.
+- **Effects** at the end of the Adjustments menu, with the same live preview: **vignette** (darkness, clear middle, softness),
+  **noise** (amount, grey or coloured grain, and a seed - the same seed always gives the same grain), **outline** (width, opacity,
+  colour) and **drop shadow** (offset, blur, opacity, colour). Outline and shadow follow what's painted on the layer, so put the shape
+  or text on a layer of its own. All of them stay inside the selection and are one undo step.
+- **Auto levels** (Adjustments > Auto levels): stretches the darkest and brightest values in use to the full range in one click,
+  keeping the colour balance. **Auto** in the Levels window sets the sliders to the same range, to look at and fine-tune.
+- Switches, tabs and option buttons work for screen readers and other accessibility tools.
+
 **New in 1.5** (editable text, multi-stop gradients, skew / perspective / warp, animated GIFs):
 - **Editable text layers**: the text tool puts its words on a layer of their own (named after them, marked "Text" in the Layers
   list). Click the words later - or Layers > Edit text, or Enter - to type into them again; the bar shows and changes their font,
@@ -75,7 +87,8 @@ tool), quiet toggles, calmer menus and dialogs, slim scroll bars and a zoom menu
 ## Features
 
 **Layers** - add, delete, duplicate, move up / down, merge down, flatten, hide / show, opacity, blend modes **normal, multiply,
-screen, overlay** (the W3C compositing formulas, straight alpha, exact to 1/255). Thumbnails, double-click for properties.
+screen, overlay, darken, lighten, colour dodge, colour burn, difference, hue, saturation, colour, luminosity** (the W3C compositing
+formulas, straight alpha, exact to 1/255). Thumbnails, double-click for properties.
 
 **Tools** (left palette, Paint.NET-style keys)
 
@@ -119,6 +132,12 @@ before it, as a step of its own.
 brightness / contrast, hue / saturation / lightness, levels (input black / white, gamma, output range, with a histogram), curves
 (monotone cubic - drag, click to add, right-click to remove points), invert, black and white (Rec. 601), sharpen (unsharp mask),
 Gaussian blur (separable, premultiplied - no dark fringes next to transparency). They work on the active layer, inside the selection.
+Auto levels (one click) measures red, green and blue together and leaves out the outermost 0.1% at each end.
+
+**Effects** (Adjustments menu, same live preview): vignette (an ellipse in the selection's box, or the whole picture), noise (depends
+only on the seed and the pixel's place), outline (outside the shape; the shape's edge is half the layer's strongest alpha; exact
+distances, so corners are round) and drop shadow (the layer's alpha moved, blurred and laid under it). A layer with no see-through
+parts has no room for an outline or a shadow - the window says so. They change the layer's pixels (not a live layer style).
 
 **Image** - resize (bicubic Catmull-Rom with a widened filter when shrinking, so nothing aliases; bilinear; nearest for pixel art;
 keep aspect; by % or pixels), canvas size with a 3 x 3 anchor, rotate 90 / 180, flip, crop to selection (non-rectangular
@@ -146,10 +165,15 @@ transparency; a copied image file also pastes.
 ## The .hpaint format
 
 A zip: `hpaint.json` (`format`, `version` 1, `app`, `width`, `height`, `active`, `layers`: `name`, `file`, `opacity` 0-255,
-`blend` normal | multiply | screen | overlay, `visible`; since 1.5 also `text` for an editable text layer - `text`, `font`, `size`,
+`blend` normal | multiply | screen | overlay, since 1.6 also darken | lighten | color-dodge | color-burn | difference | hue |
+saturation | color | luminosity, `visible`; since 1.5 also `text` for an editable text layer - `text`, `font`, `size`,
 `bold`, `italic`, `color` #AARRGGBB, `align` left | center | right, `x`, `y`, `smooth` - and `delay` in ms; and `animation` at the
 top), `layers/<n>.png` (straight-alpha PNG per layer, bottom first, the text drawn) and
 `preview.png` (flattened, at most 256 px). Opening checks sizes, layer counts and entry sizes before allocating anything.
+
+A `blend` name a version doesn't know is read as normal - nothing else is lost, and the file opens. So 1.0 to 1.5 open a 1.6 file with
+its new modes shown as normal (that's why `version` stays 1: they would refuse a higher one). Saving the file again in the older
+version writes "normal" for those layers. The preview picture inside the file shows the right look. Older files load unchanged.
 
 ## Command line and the Hallow family
 
@@ -222,20 +246,24 @@ Ctrl+B / Ctrl+I bold / italic while typing.
   300 px brush median 0.8 ms / p95 1.1 ms. Ending a long stroke (undo tiles) 3-9 ms; undoing it 19 ms.
 - Fill of all 33 MP: ~370 ms; magic wand ~530 ms; Gaussian blur r8 ~330 ms; bicubic resize to 4K ~50 ms. Working set ~1.8 GB
   for the test process holding the 8K picture, its undo and a few copies.
+- Blend modes (1.6), full composite with a see-through layer over all 33 MP: normal 25 ms, the channel modes 35-40 ms, hue /
+  saturation / colour / luminosity 70-110 ms; a 300 px brush move on a luminosity layer 0.3 ms / p95 0.4 ms.
+- Effects (1.6), one preview of all 33 MP: vignette 25 ms, noise 15 ms, outline 80-100 ms, drop shadow 160 ms at blur 10 and 1.2 s at
+  blur 100, auto levels' measuring 30 ms. Previews are computed off the UI thread; OK computes the last one once more on it.
 - These are CPU timings; WPF then presents the updated part of the bitmap on its own render thread.
 
 ## Honest limits (vs Paint.NET / Photoshop)
 
 - 8-bit per channel, sRGB only, no colour management (ICC profiles are ignored on open), no CMYK, no 16/32-bit or HDR.
-- Four blend modes; no layer masks, adjustment layers, groups, layer styles, smart objects, or non-destructive effects.
+- 13 blend modes (no soft / hard light, exclusion or dissolve); no layer masks, adjustment layers, groups, layer styles, smart objects, or non-destructive effects.
 - Selections: no "refine edge" / select subject, no quick mask, no saved selections; free transform scales, turns, skews, pulls
   corners (perspective) and warps on a 4 x 4 grid (no puppet / liquify, no flip handles). No paths / pen tool, no patterns; gradients
   are linear / radial only (no angle / diamond / noise gradients).
 - Brushes are round only (no textures, no pen tilt); smudge carries colour like a finger (no "finger painting" with the primary
   colour). Shapes are rasterised when committed; text stays editable on its own layer (no text on a path, no per-letter styles -
   one font, size and colour per text layer; no kerning / line-spacing controls).
-- Adjustments: the ones listed; no plugins, no effects gallery (noise, distort, artistic), curves are one RGB curve (no
-  per-channel), levels has no per-channel / auto.
+- Adjustments: the ones listed; no plugins, effects are vignette, noise, outline and drop shadow (no distort or
+  artistic ones), curves are one RGB curve (no per-channel), levels and auto levels have no per-channel.
 - Files: first page only of multi-page TIFF; animated GIF frames open as layers and save with their delays, but each frame is
   256 colours (Windows' encoder) and full-canvas (no frame-by-frame optimising, no onion skin or playback); no PSD; WebP / HEIC / AVIF
   only with Microsoft's Store extensions installed, and saved only where Windows has an encoder (on most PCs HEIC yes, WebP / AVIF
@@ -249,8 +277,8 @@ Ctrl+B / Ctrl+I bold / italic while typing.
 ```powershell
 .\build.ps1           # HallowPaint.exe (+ .exe.config) with Windows' own C# compiler; also copied into package\
 .\build.ps1 -Tests    # + tests\PaintTests.exe
-tests\PaintTests.exe  # 453 checks; --quick skips the 8K performance section
-.\HallowPaint.exe --snap snaps   # 124 screenshots (dark + light)
+tests\PaintTests.exe  # 665 checks; --quick skips the 8K performance section
+.\HallowPaint.exe --snap snaps   # 170 screenshots (dark + light)
 .\tools\gen-icons.ps1  # src\Icons.g.cs from the sibling apps' Font Awesome data + hand-drawn tool shapes
 .\tools\make-icon.ps1  # src\hallow.ico
 ```
@@ -265,7 +293,9 @@ transform (exact moves, the resize resampler for scaling, rotation keeping the a
 the canvas), gradients, smudge, recolour, spacing / scatter / pressure to opacity, nudges, the marching ants, history jumps, Fade,
 and older settings files; since 1.4 tabs (own undo / view each, closing, cycling, moving, recovery and status across tabs), the
 start page and its thumbnail cache, codec decisions on made-up codec lists plus the live ones (passing with or without the codecs),
-photo details through JPEG / TIFF / PNG saves, and the print fit maths (no printer is ever used). They never touch the real clipboard, never write outside `%TEMP%\HallowPaintTest<pid>` (HALLOW_PAINT_TESTDIR - the
+photo details through JPEG / TIFF / PNG saves, and the print fit maths (no printer is ever used);
+since 1.6 every blend mode and effect against values worked out by hand, on see-through layers, inside soft selections, through the
+live preview and undo, in .hpaint files (old, new and unknown modes) and at 8K. They never touch the real clipboard, never write outside `%TEMP%\HallowPaintTest<pid>` (HALLOW_PAINT_TESTDIR - the
 app refuses other paths in that mode), never write the registry, never show a window, and delete their folder file by file.
 
 ## Privacy

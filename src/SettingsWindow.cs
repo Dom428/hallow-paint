@@ -36,7 +36,7 @@ namespace HallowPaint
             nav.Children.Clear();
             foreach (var s in new[] { new[] { "general", "General", "gear" }, new[] { "keys", "Keyboard shortcuts", "keyboard" }, new[] { "about", "About and updates", "circle-info" } })
             {
-                var id = s[0]; var b = new ToggleButton { Content = Icons.WithText(s[2], s[1], 13, Ui.Res("Text")), Style = Ui.St("FlatToggle"), HorizontalContentAlignment = HorizontalAlignment.Left, IsChecked = id == current, Margin = new Thickness(0, 0, 0, 3), Padding = new Thickness(10, 8, 10, 8) };
+                var id = s[0]; var b = new SwitchToggle { Content = Icons.WithText(s[2], s[1], 13, Ui.Res("Text")), Style = Ui.St("FlatToggle"), HorizontalContentAlignment = HorizontalAlignment.Left, IsChecked = id == current, Margin = new Thickness(0, 0, 0, 3), Padding = new Thickness(10, 8, 10, 8) };
                 b.Click += (o, e) => Go(id); nav.Children.Add(b);
             }
             page.Children.Clear();
@@ -50,7 +50,7 @@ namespace HallowPaint
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 6) };
             foreach (var o in new[] { new[] { "follow", "Follow Hallow" }, new[] { "dark", "Dark" }, new[] { "light", "Light" } })
             {
-                var v = o[0]; var t = new ToggleButton { Content = o[1], Style = Ui.St("Pill"), IsChecked = S.Look == v, Margin = new Thickness(0, 0, 6, 0) };
+                var v = o[0]; var t = new SwitchToggle { Content = o[1], Style = Ui.St("Pill"), IsChecked = S.Look == v, Margin = new Thickness(0, 0, 6, 0) };
                 t.Click += (s, e) => { S.Look = v; S.Save(); c.ApplyLook(true); Go("general"); };
                 row.Children.Add(t);
             }

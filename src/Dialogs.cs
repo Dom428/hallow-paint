@@ -125,7 +125,7 @@ namespace HallowPaint
             var grid = new UniformGrid { Rows = 3, Columns = 3, Width = 114, Height = 114, HorizontalAlignment = HorizontalAlignment.Left };
             for (int i = 0; i < 9; i++)
             {
-                var k = i; var t = new ToggleButton { Style = Ui.St("Chip"), Margin = new Thickness(2), Padding = new Thickness(0), IsChecked = i == Anchor, ToolTip = "Keep the picture here" };
+                var k = i; var t = new SwitchToggle { Style = Ui.St("Chip"), Margin = new Thickness(2), Padding = new Thickness(0), IsChecked = i == Anchor, ToolTip = "Keep the picture here" };
                 t.Content = new Ellipse { Width = 8, Height = 8, Fill = Ui.Res("Muted") };
                 t.Click += (s, e) => { Anchor = k; for (int j = 0; j < 9; j++) anchors[j].IsChecked = j == k; };
                 anchors[i] = t; grid.Children.Add(t);
@@ -155,6 +155,8 @@ namespace HallowPaint
             frozen = s.Clone(); original = s.CopyRect(r);
         }
         public PxRect Rect { get { return r; } }
+        public int[] AutoRange() { return Effects.AutoRange(frozen, r, sel); }   // v1.6
+        public Effects.Shape Shape() { return Effects.Measure(frozen); }
         public void Update(AdjustParams p)
         {
             if (cts != null) cts.Cancel();
@@ -215,8 +217,11 @@ namespace HallowPaint
                     Add("Hue", -180, 180, 0, v => P.Hue = v); Add("Saturation", -100, 100, 0, v => P.Saturation = v); Add("Lightness", -100, 100, 0, v => P.Lightness = v); break;
                 case AdjustKind.Levels:
                     Body.Children.Add(Histogram(w.Doc.ActiveLayer.S, Preview.Rect, 380, 90));
-                    Add("Input black", 0, 254, 0, v => P.InBlack = (int)v); Add("Input white", 1, 255, 255, v => P.InWhite = (int)v);
-                    Add("Gamma x100", 10, 500, 100, v => P.Gamma = v / 100); Add("Output black", 0, 255, 0, v => P.OutBlack = (int)v); Add("Output white", 0, 255, 255, v => P.OutWhite = (int)v); break;
+                    var ib = Add("Input black", 0, 254, 0, v => P.InBlack = (int)v); var iw = Add("Input white", 1, 255, 255, v => P.InWhite = (int)v);
+                    Add("Gamma x100", 10, 500, 100, v => P.Gamma = v / 100); Add("Output black", 0, 255, 0, v => P.OutBlack = (int)v); Add("Output white", 0, 255, 255, v => P.OutWhite = (int)v);
+                    // v1.6: the same range Adjustments > Auto levels uses, to look at and fine-tune
+                    AutoButton = Ui.GhostBtn("Auto", "Set input black and white to the darkest and brightest values in use", () => { var a = Preview.AutoRange() ?? new[] { 0, 255 }; ib(a[0]); iw(a[1]); Changed(); });
+                    AutoButton.Margin = new Thickness(0, 0, 8, 0); Buttons.Children.Add(AutoButton); break;
                 case AdjustKind.Curves:
                     {
                         var ce = new CurveEditor(P.Curve, 380, () => Changed()); Body.Children.Add(ce);
@@ -228,16 +233,60 @@ namespace HallowPaint
                     Add("Amount", 0, 300, 100, v => P.Amount = v); Add("Radius", 1, 20, 2, v => P.Radius = v); break;
                 case AdjustKind.GaussianBlur:
                     Add("Radius", 0, 100, 4, v => P.Radius = v); P.Radius = 4; break;
+                // ---- v1.6 effects
+                case AdjustKind.Vignette:
+                    Add("Darkness", 0, 100, 60, v => P.Strength = v); Add("Clear middle", 0, 100, 40, v => P.Size = v); Add("Softness", 0, 100, 100, v => P.Softness = v); break;
+                case AdjustKind.Noise:
+                    {
+                        P.Amount = 15; Add("Amount", 0, 100, 15, v => P.Amount = v);
+                        var seed = Add("Seed", 1, 9999, 1, v => P.Seed = (int)v);
+                        var line = new DockPanel { Margin = new Thickness(0, 6, 0, 0), LastChildFill = false };
+                        var mono = Ui.Switch("Grey grain (no colour specks)", false, v => { P.Mono = v; Changed(); }); mono.VerticalAlignment = VerticalAlignment.Center; line.Children.Add(mono);
+                        var other = Ui.GhostBtn("Another seed", "A different grain (the same seed always gives the same one)", () => { seed(new Random().Next(1, 10000)); Changed(); });
+                        DockPanel.SetDock(other, Dock.Right); line.Children.Add(other); Body.Children.Add(line);
+                        resets.Add(() => { mono.IsChecked = false; P.Mono = false; });
+                        break;
+                    }
+                case AdjustKind.Outline:
+                    P.Color = Px.WithAlpha(w.T.Primary, 255);
+                    ShapeNote("an outline"); Add("Width", 1, 100, 4, v => P.Width = v); ColorRow("Outline colour", Add("Opacity", 0, 100, 100, v => P.Opacity = v)); break;
+                case AdjustKind.DropShadow:
+                    P.Radius = 10; P.Opacity = 50;
+                    ShapeNote("a shadow"); Add("Right", -200, 200, 8, v => P.Dx = (int)v); Add("Down", -200, 200, 8, v => P.Dy = (int)v); Add("Blur", 0, 100, 10, v => P.Radius = v);
+                    ColorRow("Shadow colour", Add("Opacity", 0, 100, 50, v => P.Opacity = v)); break;
             }
             var reset = Ui.GhostBtn("Reset", "Back to no change", () => { foreach (var a in resets) a(); Changed(); }); reset.Margin = new Thickness(0, 0, 8, 0);
             Buttons.Children.Add(reset);
             AddOkCancel("OK", () => { soon.Stop(); Preview.Commit(P); committed = true; return true; });
             Closed += (s, e) => { soon.Stop(); if (!committed) Preview.Cancel(); };
-            if (k == AdjustKind.GaussianBlur || k == AdjustKind.Sharpen) Changed();
+            if (k == AdjustKind.GaussianBlur || k == AdjustKind.Sharpen || k >= AdjustKind.Vignette) Changed();
+        }
+        public Button AutoButton;
+        // v1.6: outline and shadow need something see-through to land on - say so when the layer has nothing of the kind
+        void ShapeNote(string what)
+        {
+            var m = Preview.Shape(); if (m.MaxAlpha != 0 && m.SeeThrough) return;
+            Body.Children.Add(Ui.Small(m.MaxAlpha == 0 ? "This layer is empty, so " + what + " has nothing to follow." : "This layer has no see-through parts, so there is no room for " + what + ". Put the shape on a layer of its own."));
+            Body.Children.Add(new Border { Height = 6 });
+        }
+        // a colour swatch; a see-through colour picked in the colour window goes to the opacity slider
+        void ColorRow(string label, Action<double> opacity)
+        {
+            uint def = P.Color; var sw = new Button { Style = Ui.St("Swatch"), Width = 28, Height = 28, ToolTip = label + " (click to change)", Margin = new Thickness(-14, 0, 0, 0) };   // in line with the sliders
+            System.Windows.Automation.AutomationProperties.SetName(sw, label);
+            Action show = () => sw.Background = MainWindow.CheckeredColor(P.Color); show();
+            sw.Click += (s, e) =>
+            {
+                var c = ColorDialog.Ask(this, P.Color, label); if (c == null) return;
+                P.Color = Px.WithAlpha(c.Value, 255); if (Px.A(c.Value) < 255) opacity(Math.Round(Px.A(c.Value) / 2.55)); show(); Changed();
+            };
+            resets.Add(() => { P.Color = def; show(); });
+            Body.Children.Add(Row(label, sw, null));
         }
         bool committed;
         void Changed() { soon.Stop(); soon.Start(); }
-        void Add(string label, double min, double max, double def, Action<double> set)
+        // gives back a way to move the slider from code (v1.6)
+        Action<double> Add(string label, double min, double max, double def, Action<double> set)
         {
             var g = new Grid { Margin = new Thickness(0, 4, 0, 4) };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -247,9 +296,10 @@ namespace HallowPaint
             bool inner = false;
             sl.ValueChanged += (s, e) => { if (inner) return; var v = Math.Round(sl.Value); inner = true; box.Text = v.ToString(); inner = false; set(v); Changed(); };
             box.KeyDown += (s, e) => { if (e.Key == Key.Enter) { double v; if (double.TryParse(box.Text, out v)) { v = Math.Max(min, Math.Min(max, v)); inner = true; sl.Value = v; box.Text = v.ToString(); inner = false; set(v); Changed(); } e.Handled = true; } };
-            resets.Add(() => { inner = true; sl.Value = def; box.Text = def.ToString(); inner = false; set(def); });
+            Action<double> put = v => { inner = true; sl.Value = v; box.Text = v.ToString(); inner = false; set(v); };
+            resets.Add(() => put(def));
             Grid.SetColumn(sl, 1); Grid.SetColumn(box, 2); g.Children.Add(sl); g.Children.Add(box);
-            Body.Children.Add(g);
+            Body.Children.Add(g); return put;
         }
         // the brightness histogram of the area being adjusted (sampled, so it's quick on big pictures)
         static UIElement Histogram(Surface s, PxRect r, double w, double h)
@@ -426,7 +476,7 @@ namespace HallowPaint
             op.ValueChanged += (s, e) => opText.Text = Math.Round(op.Value) + "%";
             var opRow = new StackPanel { Orientation = Orientation.Horizontal }; opRow.Children.Add(op); opRow.Children.Add(opText);
             Body.Children.Add(Row("Opacity", opRow, null));
-            var mode = Combo(new[] { "Normal", "Multiply", "Screen", "Overlay" }, (int)l.Mode, 190);
+            var mode = Combo(Blend.Titles, (int)l.Mode, 190);
             Body.Children.Add(Row("Blend mode", mode, null));
             // v1.5: how long this layer shows as a frame of an animated GIF
             DelayBox = NumField(l.Delay); DelayBox.ToolTip = "Used when the layers are saved as the frames of an animated GIF (Layers > Animation)";

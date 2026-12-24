@@ -1,6 +1,12 @@
 # Hallow Paint roadmap
 
-## 1.5 (this release) - editable text, gradient stops, skew / perspective / warp, animated GIFs
+## 1.6 (this release) - more blend modes, effects
+Nine more blend modes (darken, lighten, colour dodge / burn, difference, hue / saturation / colour / luminosity; W3C formulas, kept in
+.hpaint, older versions show them as normal). Effects with live preview, inside the selection: vignette, noise (repeatable seed),
+outline and drop shadow (following the layer's transparency). Auto levels (one click, or Auto in the Levels window).
+Switches, tabs and option buttons work for screen readers and other accessibility tools.
+
+## 1.5 - editable text, gradient stops, skew / perspective / warp, animated GIFs
 Editable text layers (font, size, bold / italic, alignment, colour; click the words to edit again; kept in .hpaint, flattened on
 export; turned into pixels by a pixel step, with its own undo step). Multi-stop gradients (add / move / remove stops, per-stop
 opacity, reverse; linear / radial). Skew, perspective and warp in the free transform (handles + typed values; bicubic on apply).
@@ -40,10 +46,9 @@ status.json, recovery on quit, crash reports, updater, per-monitor DPI.
 - Brush tilt (a pen's tilt shaping the dab).
 - Multithreaded flood fill / magic wand for 8K+ pictures (today ~0.4-0.5 s).
 
-## 1.6 - layers and effects (next)
-- More blend modes (darken, lighten, color dodge / burn, difference, hue / saturation / color / luminosity).
+## 1.7 - layers (next)
 - Layer masks; adjustment layers (non-destructive levels / curves / hue).
-- Per-channel curves and levels, auto-level; noise, vignette, outline, drop shadow effects.
+- Per-channel curves and levels.
 
 ## Later
 - Drag tabs between windows.

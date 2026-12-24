@@ -68,6 +68,7 @@ namespace HallowPaint.Tests
                 New12();
                 New14();
                 New15();
+                New16();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Family.Stopping = true;
@@ -123,19 +124,46 @@ namespace HallowPaint.Tests
                 case BlendMode.Multiply: return cb * cs;
                 case BlendMode.Screen: return cb + cs - cb * cs;
                 case BlendMode.Overlay: return cb <= 0.5 ? 2 * cs * cb : 1 - 2 * (1 - cs) * (1 - cb);
+                case BlendMode.Darken: return Math.Min(cb, cs);
+                case BlendMode.Lighten: return Math.Max(cb, cs);
+                case BlendMode.ColorDodge: return cb == 0 ? 0 : cs == 1 ? 1 : Math.Min(1, cb / (1 - cs));
+                case BlendMode.ColorBurn: return cb == 1 ? 1 : cs == 0 ? 0 : 1 - Math.Min(1, (1 - cb) / cs);
+                case BlendMode.Difference: return Math.Abs(cb - cs);
                 default: return cs;
+            }
+        }
+        // v1.6: hue, saturation, colour, luminosity as the W3C text writes them, on 0..1 colours
+        static double[] RefWhole(BlendMode m, double[] cb, double[] cs)
+        {
+            Func<double[], double> lum = c => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], sat = c => c.Max() - c.Min();
+            Func<double[], double, double[]> setSat = (c, s) => c.Max() == c.Min() ? new double[3] : c.Select(v => (v - c.Min()) * s / (c.Max() - c.Min())).ToArray();
+            Func<double[], double, double[]> setLum = (c, l) =>
+            {
+                double d = l - lum(c); var o = c.Select(v => v + d).ToArray(); double L = lum(o), n = o.Min(), x = o.Max();
+                if (n < 0) o = o.Select(v => L + (v - L) * L / (L - n)).ToArray();
+                if (x > 1) o = o.Select(v => L + (v - L) * (1 - L) / (x - L)).ToArray();
+                return o;
+            };
+            switch (m)
+            {
+                case BlendMode.Hue: return setLum(setSat(cs, sat(cb)), lum(cb));
+                case BlendMode.Saturation: return setLum(setSat(cb, sat(cs)), lum(cb));
+                case BlendMode.Color: return setLum(cs, lum(cb));
+                default: return setLum(cb, lum(cs));
             }
         }
         static uint RefOver(uint dst, uint src, int opacity, BlendMode m)
         {
             double sa = Px.Div255(Px.A(src) * opacity) / 255.0, da = Px.A(dst) / 255.0;   // 8-bit alpha after opacity, like the layer
             double ao = sa + da * (1 - sa); if (ao <= 0) return 0;
-            Func<int, int, int> ch = (cbi, csi) =>
+            Func<uint, double[]> rgb = c => new[] { Px.R(c) / 255.0, Px.G(c) / 255.0, Px.B(c) / 255.0 };
+            var whole = m >= BlendMode.Hue ? RefWhole(m, rgb(dst), rgb(src)) : null;
+            Func<int, int, int, int> ch = (i, cbi, csi) =>
             {
-                double cb = cbi / 255.0, cs = csi / 255.0, csp = (1 - da) * cs + da * RefBlend(m, cb, cs);
+                double cb = cbi / 255.0, cs = csi / 255.0, csp = (1 - da) * cs + da * (whole != null ? whole[i] : RefBlend(m, cb, cs));
                 return (int)Math.Round((sa * csp + (1 - sa) * da * cb) / ao * 255);
             };
-            return Px.Argb((int)Math.Round(ao * 255), ch(Px.R(dst), Px.R(src)), ch(Px.G(dst), Px.G(src)), ch(Px.B(dst), Px.B(src)));
+            return Px.Argb((int)Math.Round(ao * 255), ch(0, Px.R(dst), Px.R(src)), ch(1, Px.G(dst), Px.G(src)), ch(2, Px.B(dst), Px.B(src)));
         }
         static void BlendMath()
         {
@@ -160,7 +188,7 @@ namespace HallowPaint.Tests
                     foreach (int sh in new[] { 0, 8, 16, 24 }) worst = Math.Max(worst, Math.Abs((int)((a >> sh) & 255) - (int)((b >> sh) & 255)));
                     n++;
                 }
-            Ok(worst <= 1, "all 4 blend modes match the W3C formula within 1/255 on " + n + " random pixel pairs (worst " + worst + ")");
+            Ok(worst <= 1, "all 13 blend modes match the W3C formula within 1/255 on " + n + " random pixel pairs (worst " + worst + ")");
             Ok(Px.Lerp(0xFF000000, 0xFFFFFFFF, 255) == 0xFFFFFFFF && Px.Lerp(0xFF000000, 0xFFFFFFFF, 0) == 0xFF000000 && Px.Lerp(0x00FF0000, 0xFF0000FF, 128) == Px.Argb(128, 0, 0, 255), "lerp is exact at the ends and premultiplied (no colour from a transparent pixel)");
             uint c; Ok(Px.TryHex("#ff8000", out c) && c == 0xFFFF8000 && Px.TryHex("80ff8000", out c) && c == 0x80FF8000 && Px.TryHex("#f80", out c) && c == 0xFFFF8800 && !Px.TryHex("#12345", out c), "hex input: #RRGGBB, AARRGGBB, #RGB; bad lengths refused");
             Ok(Px.Hex(0xFFFF8000) == "#FF8000" && Px.Hex(0x80FF8000) == "#80FF8000", "hex output");

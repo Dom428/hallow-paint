@@ -283,6 +283,7 @@ namespace HallowPaint
                     add(Item("Brightness / contrast...", null, "sun", () => AdjustDialog.Show(this, AdjustKind.BrightnessContrast)));
                     add(Item("Hue / saturation...", "Ctrl+Shift+U", "droplet", () => AdjustDialog.Show(this, AdjustKind.HueSaturation)));
                     add(Item("Levels...", "Ctrl+L", "sliders", () => AdjustDialog.Show(this, AdjustKind.Levels)));
+                    add(Item("Auto levels", null, "sliders", () => AutoLevels()));   // v1.6
                     add(Item("Curves...", "Ctrl+Shift+M", "sliders", () => AdjustDialog.Show(this, AdjustKind.Curves)));
                     sep();
                     add(Item("Invert colours", "Ctrl+Shift+I", "circle-half-stroke", () => Adjust.Apply(Doc, AdjustKind.Invert, new AdjustParams())));
@@ -290,6 +291,12 @@ namespace HallowPaint
                     sep();
                     add(Item("Sharpen...", null, "wand-magic-sparkles", () => AdjustDialog.Show(this, AdjustKind.Sharpen)));
                     add(Item("Gaussian blur...", null, "droplet", () => AdjustDialog.Show(this, AdjustKind.GaussianBlur)));
+                    // v1.6: effects
+                    sep();
+                    add(Item("Vignette...", null, "circle-half-stroke", () => AdjustDialog.Show(this, AdjustKind.Vignette)));
+                    add(Item("Noise...", null, "table-cells", () => AdjustDialog.Show(this, AdjustKind.Noise)));
+                    add(Item("Outline...", null, "tool-rect", () => AdjustDialog.Show(this, AdjustKind.Outline)));
+                    add(Item("Drop shadow...", null, "clone", () => AdjustDialog.Show(this, AdjustKind.DropShadow)));
                     break;
                 default:
                     add(Item("Keyboard shortcuts", "F1", "keyboard", () => C.OpenSettings(this, "keys")));
@@ -298,6 +305,13 @@ namespace HallowPaint
                     break;
             }
             return cm;
+        }
+
+        // v1.6: one click, one undo step (Levels > Auto shows the same range on its sliders)
+        public void AutoLevels()
+        {
+            Host.CommitText();
+            if (Effects.AutoLevels(Doc) == null) C.Flash("circle-info", "Nothing to stretch: this layer already uses the full range, or is one flat colour or empty.", 4);
         }
 
         // ---- tool palette (two columns)
@@ -310,7 +324,7 @@ namespace HallowPaint
             {
                 foreach (var id in grp.Split(' '))
                 {
-                    var ti = ToolInfo.Get(id); var tb = new ToggleButton { Style = Ui.St("Tool"), ToolTip = ti.Name + " (" + ti.Key + ")\n" + ti.Hint };
+                    var ti = ToolInfo.Get(id); var tb = new SwitchToggle { Style = Ui.St("Tool"), ToolTip = ti.Name + " (" + ti.Key + ")\n" + ti.Hint };
                     var icon = new System.Windows.Shapes.Path { Data = Icons.Get(ti.Icon), Stretch = Stretch.Uniform, Width = 17, Height = 17 };
                     icon.SetBinding(Shape.FillProperty, new Binding("Foreground") { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(ToggleButton), 1) });
                     tb.Content = icon; var tid = id; tb.Click += (s, e) => SelectTool(tid);
@@ -520,7 +534,7 @@ namespace HallowPaint
             {
                 var kk = k;
                 var tips = new Dictionary<TransformKind, string> { { TransformKind.Free, "Scale and turn" }, { TransformKind.Skew, "Slant: drag an edge's middle" }, { TransformKind.Perspective, "Move each corner on its own" }, { TransformKind.Warp, "Bend with a grid of handles" } };
-                var pill = new ToggleButton { Content = k == TransformKind.Free ? "Scale" : k.ToString(), Style = Ui.St("Pill"), IsChecked = x.Kind == k, Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(10, 4, 10, 4), Focusable = false, ToolTip = tips[k] };
+                var pill = new SwitchToggle { Content = k == TransformKind.Free ? "Scale" : k.ToString(), Style = Ui.St("Pill"), IsChecked = x.Kind == k, Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(10, 4, 10, 4), Focusable = false, ToolTip = tips[k] };
                 pill.Click += (s, e) => { Host.SetTransformKind(kk); BuildOptions(); };
                 kinds.Children.Add(pill);
             }
@@ -622,7 +636,7 @@ namespace HallowPaint
         static TextBlock Hint(string s) { var t = Ui.Muted(s); t.Margin = new Thickness(4, 0, 0, 0); return t; }
         UIElement Toggle(string text, bool on, Action<bool> changed, string tip)
         {
-            var t = new ToggleButton { Content = text, Style = Ui.St("Pill"), IsChecked = on, Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(10, 4, 10, 4), Focusable = false, ToolTip = tip };
+            var t = new SwitchToggle { Content = text, Style = Ui.St("Pill"), IsChecked = on, Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(10, 4, 10, 4), Focusable = false, ToolTip = tip };
             t.Click += (s, e) => changed(t.IsChecked == true); return t;
         }
         UIElement Combo(string label, string[] items, int sel, Action<int> changed)
@@ -704,7 +718,7 @@ namespace HallowPaint
             Grid.SetColumn(layerOpacity, 1); Grid.SetColumn(layerOpacityText, 2);
             props.Children.Add(ol); props.Children.Add(layerOpacity); props.Children.Add(layerOpacityText);
             var bl = new TextBlock { Text = "Blend", Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center }; Grid.SetRow(bl, 2);
-            layerBlend = new ComboBox { Style = Ui.St("Combo"), ItemsSource = new[] { "Normal", "Multiply", "Screen", "Overlay" }, Focusable = false }; Grid.SetRow(layerBlend, 2); Grid.SetColumn(layerBlend, 1); Grid.SetColumnSpan(layerBlend, 2);
+            layerBlend = new ComboBox { Style = Ui.St("Combo"), ItemsSource = Blend.Titles, Focusable = false }; Grid.SetRow(layerBlend, 2); Grid.SetColumn(layerBlend, 1); Grid.SetColumnSpan(layerBlend, 2);
             props.Children.Add(bl); props.Children.Add(layerBlend);
             int opStart = -1; Layer opLayer = null;
             layerOpacity.ValueChanged += (s, e) =>
@@ -736,7 +750,7 @@ namespace HallowPaint
             return new Border { Margin = new Thickness(0, 0, 8, 8), Child = side };
         }
         ToggleButton tabLayers, tabHistory; FrameworkElement layersPane, historyPane; StackPanel historyList; Button fadeBtn;
-        static ToggleButton SideTab(string text) { return new ToggleButton { Content = text, Style = Ui.St("Tab"), Height = 36, Padding = new Thickness(12, 0, 12, 0) }; }
+        static ToggleButton SideTab(string text) { return new SwitchToggle { Content = text, Style = Ui.St("Tab"), Height = 36, Padding = new Thickness(12, 0, 12, 0) }; }
         public bool HistoryShown { get { return historyPane != null && historyPane.Visibility == Visibility.Visible; } }
         public void ShowSideTab(bool history)
         {
@@ -902,7 +916,7 @@ namespace HallowPaint
             var thumbBorder = new Border { Child = img, BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), Margin = new Thickness(2, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Background = Brushes.White };
             var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             names.Children.Add(new TextBlock { Text = l.Name, Foreground = Ui.Res("Text"), FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis });
-            var info = (l.Text != null ? "Text - " : "") + Math.Round(l.Opacity / 2.55) + "%" + (l.Mode != BlendMode.Normal ? " - " + l.Mode : "") + (Doc.Animated ? " - " + l.Delay + " ms" : "") + (l.Visible ? "" : " - hidden");   // v1.5: text, frame delay
+            var info = (l.Text != null ? "Text - " : "") + Math.Round(l.Opacity / 2.55) + "%" + (l.Mode != BlendMode.Normal ? " - " + Blend.Title(l.Mode) : "") + (Doc.Animated ? " - " + l.Delay + " ms" : "") + (l.Visible ? "" : " - hidden");   // v1.5: text, frame delay
             names.Children.Add(new TextBlock { Text = info, Foreground = Ui.Res("Muted"), FontSize = 11 });
             Grid.SetColumn(thumbBorder, 1); Grid.SetColumn(names, 2);
             g.Children.Add(eye); g.Children.Add(thumbBorder); g.Children.Add(names);

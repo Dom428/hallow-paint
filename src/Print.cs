@@ -94,8 +94,8 @@ namespace HallowPaint
             Body.Children.Add(Ui.Heading("Print"));
             Body.Children.Add(Ui.Small("\"" + w.Doc.Name + "\" - the visible layers. Pick the printer, paper and copies in the next step."));
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 12) };
-            fitB = new System.Windows.Controls.Primitives.ToggleButton { Content = "Fit to page", Style = Ui.St("Pill"), Margin = new Thickness(0, 0, 6, 0) };
-            actualB = new System.Windows.Controls.Primitives.ToggleButton { Content = "Actual size", Style = Ui.St("Pill") };
+            fitB = new SwitchToggle { Content = "Fit to page", Style = Ui.St("Pill"), Margin = new Thickness(0, 0, 6, 0) };
+            actualB = new SwitchToggle { Content = "Actual size", Style = Ui.St("Pill") };
             fitB.Click += (s, e) => { Fit = true; Update(); }; actualB.Click += (s, e) => { Fit = false; Update(); };
             row.Children.Add(fitB); row.Children.Add(actualB); Body.Children.Add(row);
             var paper = PrintLayout.Paper(metric); double k = PreviewH / paper.Height;

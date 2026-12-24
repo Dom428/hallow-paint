@@ -5,6 +5,14 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.6 - MORE BLEND MODES, EFFECTS
+- Nine more layer blend modes: darken, lighten, colour dodge, colour burn, difference, hue, saturation, colour, luminosity.
+  Hallow Paint 1.5 and older open such a .hpaint file, but show those layers as normal.
+- Effects in the Adjustments menu, with a live preview: vignette, noise (the same seed gives the same grain), outline and drop
+  shadow (both follow the shape on the layer, so put it on a layer of its own).
+- Auto levels: one click stretches a flat picture to the full range; the Levels window has an Auto button too.
+- Switches, tabs and option buttons work for screen readers and other accessibility tools.
+
 WHAT'S NEW IN 1.5 - EDITABLE TEXT, GRADIENT STOPS, SKEW / PERSPECTIVE / WARP, ANIMATED GIFS
 - Text stays editable: it goes on a text layer of its own; click the words later to change them, their font, size, bold /
   italic, alignment and colour. Saved editable in .hpaint, flattened in other formats.
@@ -37,13 +45,14 @@ WHAT'S NEW IN 1.3
 - History panel beside Layers (click a step to go back or forward) and Edit > Fade last step.
 
 WHAT IT DOES
-- Layers: add, delete, duplicate, reorder, merge down, hide, opacity, blend modes (normal, multiply, screen, overlay).
+- Layers: add, delete, duplicate, reorder, merge down, hide, opacity, 13 blend modes (normal, multiply, screen, overlay,
+  darken, lighten, colour dodge / burn, difference, hue, saturation, colour, luminosity).
 - Tools: brush (size, hardness, opacity, pen pressure, spacing, scatter), pencil, eraser, fill with tolerance, gradient, line,
   arrow, rectangle and ellipse (outline / fill / both), text (font, size, colour - editable until you commit it), selections
   (rectangle, ellipse, lasso, magic wand, colour range - with soft edges), move selection or just its outline, free transform,
   crop to selection, colour picker, clone stamp, blur, smudge, pixelate and recolour brushes.
 - Adjustments with a live preview: brightness / contrast, hue / saturation, levels, curves, invert, black and white, sharpen,
-  Gaussian blur.
+  Gaussian blur, auto levels, and effects: vignette, noise, outline, drop shadow.
 - Resize (bicubic, keep aspect), canvas size, rotate, flip. Zoom with Ctrl+wheel (pixel grid from 800%), pan with space-drag.
 - Unlimited undo / redo (only limited by memory - Settings > Undo), with a history panel.
 - Open and save PNG, JPEG, BMP, GIF, TIFF (+ WebP / HEIC / AVIF with Windows' codecs); export icons (.ico, 16 to 256 px); keep layers in .hpaint files.

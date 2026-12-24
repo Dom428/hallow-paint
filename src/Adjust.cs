@@ -1,5 +1,5 @@
 // Hallow Paint - adjustments (brightness / contrast, hue / saturation, levels, curves, invert, black and white, sharpen, Gaussian
-// blur) and image geometry (bicubic resize, canvas size, rotate, flip, crop). Adjustments work on one layer, inside the selection,
+// blur; v1.6: auto levels and the effects in Effects.cs) and image geometry (bicubic resize, canvas size, rotate, flip, crop). Adjustments work on one layer, inside the selection,
 // from a frozen copy of the layer (so a live preview can be recomputed as often as a slider moves). Multi-threaded where it pays.
 using System;
 using System.Collections.Generic;
@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 namespace HallowPaint
 {
-    public enum AdjustKind { BrightnessContrast, HueSaturation, Levels, Curves, Invert, Grayscale, Sharpen, GaussianBlur }
+    public enum AdjustKind { BrightnessContrast, HueSaturation, Levels, Curves, Invert, Grayscale, Sharpen, GaussianBlur, AutoLevels, Vignette, Noise, Outline, DropShadow }
 
     public class AdjustParams
     {
@@ -17,8 +17,14 @@ namespace HallowPaint
         public double Hue, Saturation, Lightness;           // -180..180, -100..100, -100..100
         public int InBlack = 0, InWhite = 255, OutBlack = 0, OutWhite = 255; public double Gamma = 1.0;
         public List<int[]> Curve = new List<int[]> { new[] { 0, 0 }, new[] { 255, 255 } };   // (input, output) points
-        public double Amount = 100;                         // sharpen %
-        public double Radius = 2;                           // sharpen / blur radius, px
+        public double Amount = 100;                         // sharpen %; noise %
+        public double Radius = 2;                           // sharpen / blur / drop shadow blur radius, px
+        // v1.6 effects
+        public double Strength = 60, Size = 40, Softness = 100;   // vignette: how dark, the clear middle, the soft edge (all %)
+        public int Seed = 1; public bool Mono;              // noise: the same seed = the same grain; one amount for all three channels
+        public double Width = 4;                            // outline, px
+        public int Dx = 8, Dy = 8;                          // drop shadow offset, px
+        public uint Color = 0xFF000000; public double Opacity = 100;   // outline / drop shadow
         public AdjustParams Clone() { var p = (AdjustParams)MemberwiseClone(); p.Curve = Curve.Select(c => new[] { c[0], c[1] }).ToList(); return p; }
     }
 
@@ -30,10 +36,12 @@ namespace HallowPaint
             {
                 case AdjustKind.BrightnessContrast: return "Brightness / contrast"; case AdjustKind.HueSaturation: return "Hue / saturation";
                 case AdjustKind.Levels: return "Levels"; case AdjustKind.Curves: return "Curves"; case AdjustKind.Invert: return "Invert colours";
-                case AdjustKind.Grayscale: return "Black and white"; case AdjustKind.Sharpen: return "Sharpen"; default: return "Gaussian blur";
+                case AdjustKind.Grayscale: return "Black and white"; case AdjustKind.Sharpen: return "Sharpen";
+                case AdjustKind.AutoLevels: return "Auto levels"; case AdjustKind.Vignette: return "Vignette"; case AdjustKind.Noise: return "Noise";
+                case AdjustKind.Outline: return "Outline"; case AdjustKind.DropShadow: return "Drop shadow"; default: return "Gaussian blur";
             }
         }
-        public static bool HasDialog(AdjustKind k) { return k != AdjustKind.Invert && k != AdjustKind.Grayscale; }
+        public static bool HasDialog(AdjustKind k) { return k != AdjustKind.Invert && k != AdjustKind.Grayscale && k != AdjustKind.AutoLevels; }
         static int C(double v) { return v <= 0 ? 0 : v >= 255 ? 255 : (int)(v + 0.5); }
         static byte B(double v) { return (byte)C(v); }
 
@@ -52,7 +60,7 @@ namespace HallowPaint
                         for (int i = 0; i < 256; i++) t[i] = B(f * (i + b - 128) + 128);
                         break;
                     }
-                case AdjustKind.Levels:
+                case AdjustKind.Levels: case AdjustKind.AutoLevels:
                     {
                         int ib = Math.Max(0, Math.Min(254, p.InBlack)), iw = Math.Max(ib + 1, Math.Min(255, p.InWhite));
                         double g = Math.Max(0.1, Math.Min(10, p.Gamma));
@@ -116,6 +124,10 @@ namespace HallowPaint
                         break;
                     case AdjustKind.GaussianBlur:
                         return Gaussian(src, r, p.Radius, po);
+                    case AdjustKind.Vignette: return Effects.Vignette(src, r, p, po);
+                    case AdjustKind.Noise: return Effects.Noise(src, r, p, po);
+                    case AdjustKind.Outline: return Effects.Outline(src, r, p, po);
+                    case AdjustKind.DropShadow: return Effects.Shadow(src, r, p, po);
                     case AdjustKind.Sharpen:
                         {
                             var bl = Gaussian(src, r, Math.Max(0.5, p.Radius), po); double amt = p.Amount / 100.0;
