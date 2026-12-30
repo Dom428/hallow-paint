@@ -17,7 +17,7 @@ namespace HallowPaint
 {
     // ---- the accent: Paint's own amber, or the Hallow accent when "Use the Hallow accent" is on and theme.json is valid.
     // Theme.xaml is written with the family's placeholder tokens (#F590B8 fill, #F9BCD4 light fill, #F590B9 thin line / caret,
-    // #2B0A1A text on a fill, #FFFFFE hover overlay, #ECE8F3 / #16121D / #FFFFFD slider knob) and they are swapped at load.
+    // #2B0A1A text on a fill, #FFFFFE hover overlay, #ECEEF0 / #0F1115 / #FFFFFD slider knob) and they are swapped at load.
     public static class Accent
     {
         public const string Own = "#FFB45E", OwnLight = "#FFD3A0";
@@ -58,7 +58,7 @@ namespace HallowPaint
         public static string TextHex { get { return Look.IsLight ? Look.TextAccent(Hex) : Hex; } }
         public static SolidColorBrush Brush { get { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(TextHex)); b.Freeze(); return b; } }
         public static string FillHex { get { return Look.IsLight ? Look.AccentFill(Hex) : Hex; } }
-        public static string FillTextHex { get { return Look.IsLight ? Look.FillText(FillHex) : (Look.Contrast(Hex, "#1E1A26") >= Look.Contrast(Hex, "#FFFFFF") ? "#241405" : "#FFFFFF"); } }
+        public static string FillTextHex { get { return Look.IsLight ? Look.FillText(FillHex) : (Look.Contrast(Hex, "#16181C") >= Look.Contrast(Hex, "#FFFFFF") ? "#241405" : "#FFFFFF"); } }
         public static SolidColorBrush FillBrush { get { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(FillHex)); b.Freeze(); return b; } }
         public static SolidColorBrush FillTextBrush { get { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(FillTextHex)); b.Freeze(); return b; } }
         public static string Themed(string xaml)
@@ -66,11 +66,11 @@ namespace HallowPaint
             var light = Look.IsLight;
             if (light)
                 xaml = xaml.Replace(TokFill, FillHex).Replace(TokLight, FillHex).Replace("#2B0A1A", FillTextHex)
-                    .Replace("#ECE8F3", Look.LPanel).Replace("#16121D", "#F590B9").Replace("#FFFFFD", Look.LPanel2)
+                    .Replace("#ECEEF0", Look.LPanel).Replace("#0F1115", "#F590B9").Replace("#FFFFFD", Look.LPanel2)
                     .Replace("<!--light:fader-->", "<Setter Property=\"Foreground\" Value=\"#F590B9\"/>")
                     .Replace("Value=\"0.07\"/><!--light:hover-->", "Value=\"0.10\"/>");
             else
-                xaml = xaml.Replace(TokFill, Hex).Replace(TokLight, LightHex).Replace("#2B0A1A", FillTextHex).Replace("#ECE8F3", "#ECE8F4").Replace("#16121D", "#16121C").Replace("#FFFFFD", "#FFFFFF");
+                xaml = xaml.Replace(TokFill, Hex).Replace(TokLight, LightHex).Replace("#2B0A1A", FillTextHex).Replace("#ECEEF0", "#ECEEF1").Replace("#0F1115", "#0F1114").Replace("#FFFFFD", "#FFFFFF");
             xaml = xaml.Replace("#F590B9", TextHex).Replace("#FFFFFE", light ? "#000000" : "#FFFFFF");
             return light ? Look.Swap(xaml, Pal.Map) : xaml;
         }
@@ -81,11 +81,11 @@ namespace HallowPaint
     {
         public static readonly Dictionary<string, string> Map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            { "#16121C", Look.LBg }, { "#1A1522", Look.LPanel }, { "#1C1724", Look.LPanel }, { "#211B2A", Look.LPanel }, { "#241E2E", Look.LPanel },
-            { "#2A2333", Look.LPanel2 }, { "#2E2639", Look.LPanel2 }, { "#3A3248", Look.LBorder }, { "#55496A", "#B4A8CC" }, { "#58566A", "#A39CB2" },
-            { "#5A5268", "#A39CB2" }, { "#CDCAD6", "#FFFFFF" }, { "#6ED28C", Look.LGreen }, { "#ECE8F4", Look.LText }, { "#8F88A0", Look.LMuted },
+            { "#0F1114", Look.LBg }, { "#131518", Look.LPanel }, { "#121417", Look.LPanel }, { "#16191D", Look.LPanel }, { "#1A1D22", Look.LPanel },
+            { "#1E2227", Look.LPanel2 }, { "#1F2329", Look.LPanel2 }, { "#292E35", Look.LBorder }, { "#454C56", "#B4BAC4" }, { "#555B66", "#7D838E" },
+            { "#4A505A", "#7D838E" }, { "#D3D6DB", "#FFFFFF" }, { "#6ED28C", Look.LGreen }, { "#ECEEF1", Look.LText }, { "#8F959F", Look.LMuted },
             { "#A98BE0", Look.LLilac }, { "#C8414B", "#F6D5D8" }, { "#E05A64", Look.LRed }, { "#E0424C", Look.LRed }, { "#E0A030", Look.LAmber }, { "#FFB060", Look.LAmberText },
-            { "#110E16", "#E2DDEA" }, { "#CFC8DC", "#423B50" },
+            { "#0B0C0E", "#E0E3E7" }, { "#C8CCD3", "#3A3F48" },
         };
         public static SolidColorBrush B(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Look.Pick(hex, Map))); b.Freeze(); return b; }
         public static Color C(string hex) { return (Color)ColorConverter.ConvertFromString(Look.Pick(hex, Map)); }
@@ -178,8 +178,8 @@ namespace HallowPaint
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
             var old = text.Parent as Panel; if (old != null) old.Children.Remove(text);
             var ic = Icons.Make(icon ?? "check", 15, Accent.Brush); ic.Margin = new Thickness(0, 0, 10, 0); ic.VerticalAlignment = VerticalAlignment.Top;
-            sp.Children.Add(ic); sp.Children.Add(text); text.Text = msg; text.Foreground = Pal.B("#ECE8F4");
-            Content = new Border { Background = Pal.Tint(240, "#1C1724"), BorderBrush = Pal.B("#3A3248"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 16, 10), Child = sp };
+            sp.Children.Add(ic); sp.Children.Add(text); text.Text = msg; text.Foreground = Pal.B("#ECEEF1");
+            Content = new Border { Background = Pal.Tint(240, "#121417"), BorderBrush = Pal.B("#292E35"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 10, 16, 10), Child = sp };
             if (!IsVisible) Show(); UpdateLayout();
             var wa = SystemParameters.WorkArea; Left = wa.Right - ActualWidth - 18; Top = wa.Bottom - ActualHeight - 18;
             hide.Stop(); hide.Interval = TimeSpan.FromSeconds(seconds); hide.Start();
@@ -201,11 +201,11 @@ namespace HallowPaint
         public static Button GhostBtn(string label, string tip, Action click) { var b = new Button { Content = label, Style = St("Ghost"), ToolTip = tip }; if (click != null) b.Click += (s, e) => click(); return b; }
         public static Button IconBtn(string icon, string tip, Action click)
         {
-            var b = new Button { Content = Icons.Make(icon, 14, Pal.B("#CFC8DC")), Style = St("Flat"), ToolTip = tip, Padding = new Thickness(7, 6, 7, 6) };
+            var b = new Button { Content = Icons.Make(icon, 14, Pal.B("#C8CCD3")), Style = St("Flat"), ToolTip = tip, Padding = new Thickness(7, 6, 7, 6) };
             if (click != null) b.Click += (s, e) => click(); return b;
         }
         // v1.1: a borderless card - a slightly lighter surface, 10 px corners
-        public static Border Card(UIElement child) { return new Border { Background = Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(20, 16, 20, 18), Margin = new Thickness(0, 0, 0, 12), Child = child }; }
+        public static Border Card(UIElement child) { return new Border { Background = Res("Panel"), CornerRadius = new CornerRadius(16), Padding = new Thickness(20, 16, 20, 18), Margin = new Thickness(0, 0, 0, 12), Child = child }; }
         public static CheckBox Switch(string text, bool on, Action<bool> changed)
         {
             var c = new SwitchBox { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = on, Style = St("Switch"), Margin = new Thickness(0, 4, 0, 4) };

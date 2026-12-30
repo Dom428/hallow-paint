@@ -69,7 +69,7 @@ namespace HallowPaint.Tests
                 New14();
                 New15();
                 New16();
-                New17();
+                New17(); New18();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Family.Stopping = true;

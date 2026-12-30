@@ -378,7 +378,7 @@ namespace HallowPaint
         }
         FrameworkElement TabShell(bool active, UIElement content, string tip)
         {
-            var b = new Border { Child = content, CornerRadius = new CornerRadius(8), Height = 32, Padding = new Thickness(12, 0, 4, 0), Margin = new Thickness(0, 0, 4, 0), MinWidth = 96, MaxWidth = 240,
+            var b = new Border { Child = content, CornerRadius = new CornerRadius(12), Height = 32, Padding = new Thickness(12, 0, 4, 0), Margin = new Thickness(0, 0, 4, 0), MinWidth = 96, MaxWidth = 240,
                 Background = active ? Ui.Res("Panel") : Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = tip };
             if (!active) { b.MouseEnter += (s, e) => b.Background = Ui.Res("HoverBg"); b.MouseLeave += (s, e) => b.Background = Brushes.Transparent; }
             return b;
@@ -484,12 +484,12 @@ namespace HallowPaint
             if (en.Thumb != null) ph.Visibility = Visibility.Collapsed;
             img.Tag = ph;
             var well = new Grid { Height = 132 }; well.Children.Add(ph); well.Children.Add(img);
-            var wellB = new Border { Child = well, Background = Ui.Res("Bg"), CornerRadius = new CornerRadius(6), Padding = new Thickness(2) };
+            var wellB = new Border { Child = well, Background = Ui.Res("Bg"), CornerRadius = new CornerRadius(9), Padding = new Thickness(2) };
             var sp = new StackPanel();
             sp.Children.Add(wellB);
             sp.Children.Add(new TextBlock { Text = en.Name, Foreground = Ui.Res("Text"), FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 9, 2, 0) });
             sp.Children.Add(new TextBlock { Text = en.Info ?? "", Foreground = Ui.Res("Muted"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 2, 2, 1) });
-            var tile = new Border { Child = sp, Width = 220, Padding = new Thickness(8), Margin = new Thickness(0, 0, 12, 12), CornerRadius = new CornerRadius(10), Background = Ui.Res("Panel"), Cursor = Cursors.Hand, ToolTip = en.Path };
+            var tile = new Border { Child = sp, Width = 220, Padding = new Thickness(8), Margin = new Thickness(0, 0, 12, 12), CornerRadius = new CornerRadius(16), Background = Ui.Res("Panel"), Cursor = Cursors.Hand, ToolTip = en.Path };
             tile.MouseEnter += (s, e) => tile.Background = Ui.Res("PanelHi"); tile.MouseLeave += (s, e) => tile.Background = Ui.Res("Panel");
             var path = en.Path;
             if (path != null)

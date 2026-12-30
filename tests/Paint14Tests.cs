@@ -321,7 +321,7 @@ namespace HallowPaint.Tests
             File.WriteAllText(old, "{\"KeepMetadata\":false,\"PrintSize\":\"poster\"}");
             s = PaintSettings.Load(); Ok(!s.KeepMetadata && s.PrintSize == "fit", "the new settings load (and a strange print size is fixed)");
             File.Delete(old);
-            Ok(Program.Version == "1.7" && typeof(Program).Assembly.GetName().Version.ToString() == "1.7.0.0", "version 1.7 (1.7.0.0)");   // bumped in 1.7
+            Ok(Program.Version == "1.8" && typeof(Program).Assembly.GetName().Version.ToString() == "1.8.0.0", "version 1.8 (1.8.0.0)");   // bumped in 1.8
             Ok(Icons.Has("tool-print"), "the print icon");
         }
     }

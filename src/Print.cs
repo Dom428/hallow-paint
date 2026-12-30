@@ -121,7 +121,7 @@ namespace HallowPaint
             img.Width = thumb.PixelWidth; img.Height = thumb.PixelHeight; img.RenderTransform = new MatrixTransform(m);
             var clip = new Canvas { Width = page.Width, Height = page.Height, Clip = new RectangleGeometry(new Rect(p.Area.X * k, p.Area.Y * k, p.Area.Width * k, p.Area.Height * k)) };
             clip.Children.Add(img); page.Children.Add(clip);
-            var margin = new System.Windows.Shapes.Rectangle { Width = p.Area.Width * k, Height = p.Area.Height * k, Stroke = new SolidColorBrush(Color.FromArgb(0x50, 0x60, 0x60, 0x70)), StrokeDashArray = new DoubleCollection { 3, 3 }, StrokeThickness = 1 };
+            var margin = new System.Windows.Shapes.Rectangle { Width = p.Area.Width * k, Height = p.Area.Height * k, Stroke = new SolidColorBrush(Color.FromArgb(0x50, 0x64, 0x67, 0x6C)), StrokeDashArray = new DoubleCollection { 3, 3 }, StrokeThickness = 1 };
             Canvas.SetLeft(margin, p.Area.X * k); Canvas.SetTop(margin, p.Area.Y * k); page.Children.Add(margin);
             info.Text = PrintLayout.Describe(p, Fit, metric, d.DpiX);
         }

@@ -4,6 +4,9 @@ A better MS Paint for Windows 11 - Paint.NET-lite, gamer-friendly, part of the H
 adjustments with a live preview, and big pictures (8K) that stay smooth. One small exe, no install of anything else (.NET
 Framework 4.8 and WPF ship with Windows), dark and light, the Hallow accent.
 
+**New in 1.8** (a new look):
+- A new look: neutral black or clean white and rounder corners, the same as the other Hallow apps. The menus, tools, panels and the picture are where they were.
+
 **New in 1.7** (layer masks, curves and levels per channel):
 - **Layer masks**: hide parts of a layer without erasing them. Add one from the Layers menu or the half-circle button under the
   layers - showing everything, or only what's selected - and paint on it with the normal tools: black hides, white shows, grey is in
@@ -300,7 +303,7 @@ Ctrl+B / Ctrl+I bold / italic while typing.
 ```powershell
 .\build.ps1           # HallowPaint.exe (+ .exe.config) with Windows' own C# compiler; also copied into package\
 .\build.ps1 -Tests    # + tests\PaintTests.exe
-tests\PaintTests.exe  # 794 checks; --quick skips the 8K performance section
+tests\PaintTests.exe  # 800 checks; --quick skips the 8K performance section
 .\HallowPaint.exe --snap snaps   # 184 screenshots (dark + light)
 .\tools\gen-icons.ps1  # src\Icons.g.cs from the sibling apps' Font Awesome data + hand-drawn tool shapes
 .\tools\make-icon.ps1  # src\hallow.ico

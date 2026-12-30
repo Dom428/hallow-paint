@@ -95,7 +95,7 @@ namespace HallowPaint
             Ui.Prepare(this);
             var old = Host.Parent as Panel; if (old != null) old.Children.Remove(Host);
             var oldBar = options.Parent as Border; if (oldBar != null) oldBar.Child = null;
-            Host.View.BackColor = Look.IsLight ? 0xFFE2DDEA : 0xFF110E16;
+            Host.View.BackColor = Look.IsLight ? 0xFFE0E3E7 : 0xFF0B0C0E;
             // v1.1: borderless panels - the options bar, tool palette, colours and layers are cards on the window's background
             var outer = new DockPanel { LastChildFill = true };
             outer.Children.Add(Docked(MenuBar(), System.Windows.Controls.Dock.Top));
@@ -103,13 +103,13 @@ namespace HallowPaint
             var work = new Grid(); outer.Children.Add(work);
             var root = new DockPanel { LastChildFill = true }; editor = root; work.Children.Add(root);
             startHost = new Border(); work.Children.Add(startHost);
-            root.Children.Add(Docked(new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Margin = new Thickness(8, 0, 8, 8), Padding = new Thickness(14, 6, 14, 6), MinHeight = 44, Child = options }, System.Windows.Controls.Dock.Top));
+            root.Children.Add(Docked(new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(16), Margin = new Thickness(8, 0, 8, 8), Padding = new Thickness(14, 6, 14, 6), MinHeight = 44, Child = options }, System.Windows.Controls.Dock.Top));
             root.Children.Add(Docked(StatusBar(), System.Windows.Controls.Dock.Bottom));
             root.Children.Add(Docked(ToolPalette(), System.Windows.Controls.Dock.Left));
             root.Children.Add(Docked(SidePanel(), System.Windows.Controls.Dock.Right));
             // canvas + rulers (rounded like the cards around it)
             var g = new Grid { Margin = new Thickness(8, 0, 8, 8) };
-            g.SizeChanged += (s, e) => g.Clip = new RectangleGeometry(new Rect(0, 0, g.ActualWidth, g.ActualHeight), 10, 10);
+            g.SizeChanged += (s, e) => g.Clip = new RectangleGeometry(new Rect(0, 0, g.ActualWidth, g.ActualHeight), 16, 16);
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition());
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); g.RowDefinitions.Add(new RowDefinition());
             rulerH = new Ruler(Host.View, true); rulerV = new Ruler(Host.View, false); rulerCorner = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 1, 1) };
@@ -337,7 +337,7 @@ namespace HallowPaint
                 wp.Children.Add(new Border { Width = 80, Height = 10 });   // groups are set apart by space, not lines
             }
             wp.Children.RemoveAt(wp.Children.Count - 1);
-            return new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Margin = new Thickness(8, 0, 0, 8), Child = new ScrollViewer { Content = wp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
+            return new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(16), Margin = new Thickness(8, 0, 0, 8), Child = new ScrollViewer { Content = wp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
         }
         public void SelectTool(string id)
         {
@@ -375,7 +375,7 @@ namespace HallowPaint
                 var back = Ui.GhostBtn("Back to the layer", "Paint on the layer's own pixels again", () => Doc.EditMask(false)); back.Margin = new Thickness(2, 0, 12, 0);
                 options.Children.Add(new Border
                 {
-                    Background = Accent.FillBrush, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 4, 10, 4), VerticalAlignment = VerticalAlignment.Center,
+                    Background = Accent.FillBrush, CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 4, 10, 4), VerticalAlignment = VerticalAlignment.Center,
                     Child = new TextBlock { Text = Doc.ActiveLayer.MaskOff ? "On the mask, which is turned off" : "On the mask: black hides, white shows", FontWeight = FontWeights.SemiBold, Foreground = Accent.FillTextBrush }
                 });
                 options.Children.Add(back);
@@ -628,7 +628,7 @@ namespace HallowPaint
         // ---- v1.2: the "..." beside a brush's options: spacing, scatter, pressure to opacity (and recolour's hardness)
         UIElement MoreButton()
         {
-            var b = new Button { Content = Icons.Make("ellipsis", 14, Pal.B("#CFC8DC")), Style = Ui.St("Flat"), ToolTip = "More brush settings (spacing, scatter, pen pressure)", Padding = new Thickness(7, 6, 7, 6), Margin = new Thickness(2, 0, 6, 0) };
+            var b = new Button { Content = Icons.Make("ellipsis", 14, Pal.B("#C8CCD3")), Style = Ui.St("Flat"), ToolTip = "More brush settings (spacing, scatter, pen pressure)", Padding = new Thickness(7, 6, 7, 6), Margin = new Thickness(2, 0, 6, 0) };
             b.Click += (s, e) => { var pop = new Popup { Child = BrushMorePanel(), PlacementTarget = b, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 6 }; pop.IsOpen = true; };
             return b;
         }
@@ -647,7 +647,7 @@ namespace HallowPaint
             sp.Children.Add(pr);
             var note = Ui.Small("Spacing is the gap between dabs (% of the size); scatter spreads them out. Pressure only comes from a pen - a mouse always paints at full size and strength.");
             note.MaxWidth = 280; note.Margin = new Thickness(0, 8, 0, 0); sp.Children.Add(note);
-            return new Border { Background = Ui.Res("PanelHi"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 14, 16, 14), Child = sp };
+            return new Border { Background = Ui.Res("PanelHi"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 14, 16, 14), Child = sp };
         }
         static TextBlock Hint(string s) { var t = Ui.Muted(s); t.Margin = new Thickness(4, 0, 0, 0); return t; }
         UIElement Toggle(string text, bool on, Action<bool> changed, string tip)
@@ -688,8 +688,8 @@ namespace HallowPaint
             col.Children.Add(Ui.Label("COLOURS"));
             var top = new StackPanel { Orientation = Orientation.Horizontal };
             var swatches = new Grid { Width = 58, Height = 50 };
-            secondarySw = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(6), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Cursor = Cursors.Hand, ToolTip = "Secondary colour (click to change)" };
-            primarySw = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(6), BorderBrush = Ui.Res("Text"), BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand, ToolTip = "Primary colour (click to change)" };
+            secondarySw = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(9), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Cursor = Cursors.Hand, ToolTip = "Secondary colour (click to change)" };
+            primarySw = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(9), BorderBrush = Ui.Res("Text"), BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand, ToolTip = "Primary colour (click to change)" };
             secondarySw.MouseLeftButtonUp += (s, e) => PickColor(true); primarySw.MouseLeftButtonUp += (s, e) => PickColor(false);
             swatches.Children.Add(secondarySw); swatches.Children.Add(primarySw);
             top.Children.Add(swatches);
@@ -710,7 +710,7 @@ namespace HallowPaint
             col.Children.Add(new TextBlock { Text = "Recent", FontSize = 10.5, Foreground = Ui.Res("Muted"), Margin = new Thickness(0, 6, 0, 2) });
             recentPanel = new WrapPanel { Margin = new Thickness(-1, 0, 0, 0), MinHeight = 20 };
             col.Children.Add(recentPanel);
-            var colCard = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = col };
+            var colCard = new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 8), Child = col };
             DockPanel.SetDock(colCard, System.Windows.Controls.Dock.Top); side.Children.Add(colCard);
 
             // layers / history (v1.2: two text tabs share the card)
@@ -764,7 +764,7 @@ namespace HallowPaint
             var panes = new Grid(); panes.Children.Add(layersPane); panes.Children.Add(historyPane); card.Children.Add(panes);
             tabLayers.Click += (s, e) => ShowSideTab(false); tabHistory.Click += (s, e) => ShowSideTab(true);
             ShowSideTab(C.S.SideTab == "history");
-            side.Children.Add(new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Child = card });
+            side.Children.Add(new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(16), Child = card });
             return new Border { Margin = new Thickness(0, 0, 8, 8), Child = side };
         }
         ToggleButton tabLayers, tabHistory; FrameworkElement layersPane, historyPane; StackPanel historyList; Button fadeBtn;
@@ -819,7 +819,7 @@ namespace HallowPaint
             var ic = Icons.Make(Icons.Has(icon) ? icon : "sliders", 13, fg); ic.Margin = new Thickness(8, 0, 10, 0); ic.VerticalAlignment = VerticalAlignment.Center; if (undone) ic.Opacity = 0.7;
             sp.Children.Add(ic);
             sp.Children.Add(new TextBlock { Text = text, Foreground = fg, FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal, FontStyle = undone ? FontStyles.Italic : FontStyles.Normal, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
-            var row = new Border { Child = sp, Height = 30, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 1, 0, 1), Background = current ? Ui.Res("SelBg") : Brushes.Transparent, Cursor = Cursors.Hand,
+            var row = new Border { Child = sp, Height = 30, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 1, 0, 1), Background = current ? Ui.Res("SelBg") : Brushes.Transparent, Cursor = Cursors.Hand,
                 ToolTip = current ? "The picture is at this step" : undone ? "Click to redo up to here" : "Click to go back to here" };
             if (!current) { row.MouseEnter += (s, e) => row.Background = Ui.Res("HoverBg"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent; }
             row.MouseLeftButtonUp += (s, e) => HistoryGo(position);
@@ -983,7 +983,7 @@ namespace HallowPaint
                 Grid.SetColumn(maskBorder, 2); g.Children.Add(maskBorder);
             }
             // v1.1: no outlines - the picked layer is tinted, the others light up under the mouse
-            var row = new Border { Child = g, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 1, 0, 1), Padding = new Thickness(2, 0, 4, 0), Background = active ? Ui.Res("SelBg") : Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Double-click for properties" };
+            var row = new Border { Child = g, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 1, 0, 1), Padding = new Thickness(2, 0, 4, 0), Background = active ? Ui.Res("SelBg") : Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Double-click for properties" };
             if (!active) { row.MouseEnter += (s, e) => row.Background = Ui.Res("HoverBg"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent; }
             row.MouseLeftButtonDown += (s, e) =>
             {

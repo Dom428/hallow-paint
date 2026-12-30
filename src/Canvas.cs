@@ -32,7 +32,7 @@ namespace HallowPaint
         public double LastRenderMs;      // the last full redraw (status / tests)
         public static readonly double[] Steps = { 1 / 32.0, 1 / 24.0, 1 / 16.0, 1 / 12.0, 1 / 8.0, 1 / 6.0, 1 / 4.0, 1 / 3.0, 1 / 2.0, 2 / 3.0, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64 };
         public const double MinZoom = 1 / 32.0, MaxZoom = 64;
-        public uint BackColor = 0xFF110E16;
+        public uint BackColor = 0xFF0B0C0E;
         const uint CheckA = 0xFFFFFFFF, CheckB = 0xFFD6D6D6;
 
         public CanvasView() { ClipToBounds = true; SnapsToDevicePixels = true; }

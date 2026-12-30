@@ -5,6 +5,9 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.8 - A NEW LOOK
+- A new look: neutral black or clean white and rounder corners. The menus, tools and panels are where they were.
+
 WHAT'S NEW IN 1.7 - LAYER MASKS, CURVES AND LEVELS PER CHANNEL
 - Layer masks: hide parts of a layer without erasing them. Add one with the half-circle button under the layers (or the Layers
   menu), then paint on it: black hides, white shows, grey is in between. Click the mask or the layer in the list to choose which

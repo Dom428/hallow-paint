@@ -1,6 +1,10 @@
 # Hallow Paint roadmap
 
-## 1.7 (this release) - layer masks, curves and levels per channel
+## 1.8 (this release) - a new look
+The Graphite look: neutral black or clean white and rounder corners. No feature change; an editor keeps its layout, so the tools, panels and
+work area are where they were (no page bar: Paint has no pages).
+
+## 1.7 - layer masks, curves and levels per channel
 Layer masks: add (show everything, or from the selection), paint on them with the normal tools, turn off / on, invert, apply, delete;
 they follow resize, canvas size, crop, rotate, flip, move and free transform, and are kept in .hpaint (older versions show the whole
 layer). Levels and curves for RGB together or for red, green or blue alone.
