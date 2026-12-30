@@ -25,7 +25,7 @@ namespace HallowPaint
         public readonly CanvasHost Host;
         readonly Dictionary<string, ToggleButton> toolButtons = new Dictionary<string, ToggleButton>();
         readonly WrapPanel options = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };   // v1.2: wraps in narrow windows
-        readonly StackPanel layerList = new StackPanel();
+        readonly StackPanel layerList = new StackPanel(); Layer shownLayer;
         Slider layerOpacity; ComboBox layerBlend; TextBlock layerOpacityText;
         Border primarySw, secondarySw; TextBox hexBox; WrapPanel recentPanel;
         TextBlock stTool, stPos, stSel, stSize, stZoom, stMem, zoomText;
@@ -74,6 +74,7 @@ namespace HallowPaint
             Host.SetDoc(d);
             if (t != null) Host.View.Restore(t.HasView, t.Zoom, t.OffX, t.OffY, t.Fitted);
             RefreshAll(); ApplyMode();
+            if (t != null && d.OpenNote != null) { C.Flash("triangle-exclamation", d.OpenNote, 6); d.OpenNote = null; }   // v1.7
             C.WriteStatus(false);
         }
         void OnStructure()
@@ -81,7 +82,9 @@ namespace HallowPaint
             RefreshLayers(); RefreshStatus();
             // v1.5: the text bar follows the picked layer (only when a different layer is picked - not while a slider restyles it)
             if (T.Tool == "text" && !Host.EditingText && Doc != null && Doc.ActiveLayer != textBarLayer) BuildOptions();
+            if (MaskState != maskBar) BuildOptions();   // v1.7
         }
+        int maskBar; int MaskState { get { return Doc == null || !Doc.OnMask ? 0 : Doc.ActiveLayer.MaskOff ? 2 : 1; } }   // v1.7: on the layer / on its mask / on a mask that is off
         Layer textBarLayer;
         void OnHistory() { RefreshTitle(); RefreshStatus(); thumbSoon.Stop(); thumbSoon.Start(); C.WriteStatus(false); RefreshHistory(); }
         public void RefreshAll() { RefreshTitle(); RefreshLayers(); RefreshColors(); RefreshRecent(); RefreshStatus(); RefreshZoom(); RefreshHistory(); SelectTool(T.Tool); }
@@ -270,6 +273,7 @@ namespace HallowPaint
                     add(Item("Flip layer horizontal", null, "right-left", () => Adjust.FlipLayer(Doc, true)));
                     add(Item("Flip layer vertical", null, "arrows-up-down", () => Adjust.FlipLayer(Doc, false)));
                     add(Item("Layer properties...", "F4", "sliders", () => RenameLayer(Doc.ActiveLayer)));
+                    sep(); MaskItems(cm);   // v1.7
                     // v1.5: text layers, animation frames
                     sep();
                     {
@@ -364,6 +368,18 @@ namespace HallowPaint
             var ti = ToolInfo.Get(T.Tool);
             var title = new TextBlock { Text = ti.Name, FontWeight = FontWeights.SemiBold, Foreground = Ui.Res("Text"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), MinWidth = 96 };
             options.Children.Add(title);
+            // v1.7: impossible to miss which of the two is being painted
+            maskBar = MaskState;
+            if (maskBar > 0)
+            {
+                var back = Ui.GhostBtn("Back to the layer", "Paint on the layer's own pixels again", () => Doc.EditMask(false)); back.Margin = new Thickness(2, 0, 12, 0);
+                options.Children.Add(new Border
+                {
+                    Background = Accent.FillBrush, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 4, 10, 4), VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock { Text = Doc.ActiveLayer.MaskOff ? "On the mask, which is turned off" : "On the mask: black hides, white shows", FontWeight = FontWeights.SemiBold, Foreground = Accent.FillTextBrush }
+                });
+                options.Children.Add(back);
+            }
             var b = T.Brush;
             Action save = () => C.SaveToolState(T);
             switch (T.Tool)
@@ -706,6 +722,8 @@ namespace HallowPaint
             btns.Children.Add(Ui.IconBtn("arrow-up", "Move layer up (Ctrl+])", () => Adjust.MoveLayer(Doc, 1)));
             btns.Children.Add(Ui.IconBtn("arrow-down", "Move layer down (Ctrl+[)", () => Adjust.MoveLayer(Doc, -1)));
             btns.Children.Add(Ui.IconBtn("layer-group", "Merge layer down (Ctrl+M)", () => Adjust.MergeDown(Doc)));
+            Button mb = null; mb = Ui.IconBtn("circle-half-stroke", "Layer mask: hide parts of a layer without erasing them", () => { var cm = MaskMenu(); cm.PlacementTarget = mb; cm.Placement = PlacementMode.Top; cm.IsOpen = true; });   // v1.7
+            btns.Children.Add(mb);
             btns.Children.Add(Ui.IconBtn("sliders", "Layer properties (F4)", () => RenameLayer(Doc.ActiveLayer)));
             DockPanel.SetDock(btns, System.Windows.Controls.Dock.Bottom); lay.Children.Add(btns);
             // the active layer's opacity and blend mode
@@ -818,6 +836,7 @@ namespace HallowPaint
         {
             var n = (name ?? "").ToLowerInvariant();
             string[][] map = {
+                new[] { "layer mask", "circle-half-stroke" },
                 new[] { "fade", "circle-half-stroke" }, new[] { "transform", "expand" }, new[] { "skew", "expand" }, new[] { "perspective", "expand" }, new[] { "warp", "expand" }, new[] { "text", "font" }, new[] { "frame", "image" }, new[] { "animation", "image" }, new[] { "move layer", "layer-group" }, new[] { "move", "tool-move" }, new[] { "nudge", "tool-move" }, new[] { "brush", "tool-brush" }, new[] { "pencil", "tool-pencil" }, new[] { "eraser", "eraser" }, new[] { "erase", "eraser" },
                 new[] { "gradient", "tool-gradient" }, new[] { "fill", "tool-bucket" }, new[] { "line", "tool-line" }, new[] { "arrow", "tool-arrow" }, new[] { "rectangle select", "tool-sel-rect" },
                 new[] { "ellipse select", "tool-sel-ellipse" }, new[] { "rectangle", "tool-rect" }, new[] { "ellipse", "tool-ellipse" }, new[] { "text", "font" }, new[] { "lasso", "tool-lasso" },
@@ -888,15 +907,40 @@ namespace HallowPaint
             foreach (var h in C.S.RecentColors.Take(12)) recentPanel.Children.Add(Swatch(h));
         }
 
+        // ---- v1.7: layer masks (Layers menu, the half-circle button under the layers, right-click on a mask's thumbnail)
+        public ContextMenu MaskMenu() { var cm = new ContextMenu(); MaskItems(cm); return cm; }
+        void MaskItems(ContextMenu cm)
+        {
+            var l = Doc.ActiveLayer; bool has = l.Mask != null;
+            if (!has)
+            {
+                cm.Items.Add(Item("Add mask: show everything", null, "circle-half-stroke", () => AddMask(false)));
+                var fs = Item("Add mask from the selection", null, "circle-half-stroke", () => AddMask(true)); fs.IsEnabled = Doc.Sel != null; cm.Items.Add(fs);
+                return;
+            }
+            cm.Items.Add(Item(Doc.OnMask ? "Paint on the layer" : "Paint on the mask", null, Doc.OnMask ? "image" : "circle-half-stroke", () => Doc.EditMask(!Doc.OnMask)));
+            cm.Items.Add(Item(l.MaskOff ? "Turn mask on" : "Turn mask off", null, l.MaskOff ? "eye" : "eye-slash", () => Masks.SetOff(Doc, l, !l.MaskOff)));
+            cm.Items.Add(Item("Invert mask", null, "circle-half-stroke", () => { Masks.Invert(Doc); Committed(); }));
+            var ap = Item("Apply mask (hidden parts are erased)", null, "check", () => Masks.Apply(Doc)); ap.IsEnabled = !l.MaskOff; cm.Items.Add(ap);
+            cm.Items.Add(Item("Delete mask", null, "trash-can", () => Masks.Delete(Doc)));
+        }
+        public void AddMask(bool fromSelection)
+        {
+            if (!Masks.Add(Doc, fromSelection)) return;
+            Doc.EditMask(true);
+        }
+
         // ---- layers list (top layer first)
         bool refreshing;
-        readonly Dictionary<Layer, Image> thumbs = new Dictionary<Layer, Image>();
+        readonly Dictionary<Layer, Image> thumbs = new Dictionary<Layer, Image>(), maskThumbs = new Dictionary<Layer, Image>();
         public void RefreshLayers()
         {
             if (Doc == null || layerOpacity == null) return;
             refreshing = true;
-            layerList.Children.Clear(); thumbs.Clear();
+            layerList.Children.Clear(); thumbs.Clear(); maskThumbs.Clear();
             for (int i = Doc.Layers.Count - 1; i >= 0; i--) layerList.Children.Add(LayerRow(Doc.Layers[i], i));
+            // v1.7: another layer was picked: scroll to it (not on every refresh, the list may be scrolled on purpose)
+            if (shownLayer != Doc.ActiveLayer) { shownLayer = Doc.ActiveLayer; var row = layerList.Children[Doc.Layers.Count - 1 - Doc.Active] as FrameworkElement; if (row != null) Dispatcher.BeginInvoke(new Action(row.BringIntoView), DispatcherPriority.Loaded); }
             var a = Doc.ActiveLayer;
             layerOpacity.Value = Math.Round(a.Opacity / 2.55); layerOpacityText.Text = Math.Round(a.Opacity / 2.55) + "%";
             layerBlend.SelectedIndex = (int)a.Mode;
@@ -907,7 +951,7 @@ namespace HallowPaint
         {
             bool active = index == Doc.Active;
             var g = new Grid { Height = 46 };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) }); g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition());
             var eye = new Button { Content = Icons.Make(l.Visible ? "eye" : "eye-slash", 13, l.Visible ? Ui.Res("Text") : Ui.Res("Muted")), Style = Ui.St("Flat"), Padding = new Thickness(5), ToolTip = l.Visible ? "Hide layer" : "Show layer", VerticalAlignment = VerticalAlignment.Center };
             eye.Click += (s, e) => Adjust.SetLayerProps(Doc, l, l.Name, l.Opacity, l.Mode, !l.Visible, l.Visible ? "Hide layer" : "Show layer");
             var img = new Image { Width = 50, Height = 36, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center };
@@ -916,10 +960,28 @@ namespace HallowPaint
             var thumbBorder = new Border { Child = img, BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), Margin = new Thickness(2, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Background = Brushes.White };
             var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             names.Children.Add(new TextBlock { Text = l.Name, Foreground = Ui.Res("Text"), FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis });
-            var info = (l.Text != null ? "Text - " : "") + Math.Round(l.Opacity / 2.55) + "%" + (l.Mode != BlendMode.Normal ? " - " + Blend.Title(l.Mode) : "") + (Doc.Animated ? " - " + l.Delay + " ms" : "") + (l.Visible ? "" : " - hidden");   // v1.5: text, frame delay
+            var info = (l.Text != null ? "Text - " : "") + Math.Round(l.Opacity / 2.55) + "%" + (l.Mode != BlendMode.Normal ? " - " + Blend.Title(l.Mode) : "") + (Doc.Animated ? " - " + l.Delay + " ms" : "") + (l.Visible ? "" : " - hidden") + (l.Mask != null && l.MaskOff ? " - mask off" : "");   // v1.5: text, frame delay
             names.Children.Add(new TextBlock { Text = info, Foreground = Ui.Res("Muted"), FontSize = 11 });
-            Grid.SetColumn(thumbBorder, 1); Grid.SetColumn(names, 2);
+            Grid.SetColumn(thumbBorder, 1); Grid.SetColumn(names, 3);
             g.Children.Add(eye); g.Children.Add(thumbBorder); g.Children.Add(names);
+            // v1.7: the mask beside the layer; the one being painted has the accent line around it
+            if (l.Mask != null)
+            {
+                bool onMask = active && Doc.OnMask;
+                var mi = new Image { Width = 40, Height = 36, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, Opacity = l.MaskOff ? 0.35 : 1 };
+                RenderOptions.SetBitmapScalingMode(mi, BitmapScalingMode.HighQuality); mi.Source = Thumb(l.Mask, 80, 72); maskThumbs[l] = mi;
+                var mg = new Grid(); mg.Children.Add(mi);
+                if (l.MaskOff) mg.Children.Add(new System.Windows.Shapes.Line { X1 = 0, Y1 = 1, X2 = 1, Y2 = 0, Stretch = Stretch.Fill, Stroke = Ops.Solid(0xFFE5484D), StrokeThickness = 2 });
+                Action<Border, bool> mark = (bd, on) => { bd.BorderThickness = new Thickness(on ? 2 : 1); bd.BorderBrush = on ? (Brush)Accent.Brush : Ui.Res("Line"); };
+                var maskBorder = new Border { Child = mg, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Background = Ui.Res("Panel"), ToolTip = "The layer's mask: click to paint on it, Shift+click turns it off or on, right-click for more" };
+                mark(thumbBorder, active && !onMask); mark(maskBorder, onMask);
+                thumbBorder.ToolTip = "The layer's own pixels: click to paint on them";
+                Action pick = () => { if (Doc.Active != index) { Doc.Active = index; RefreshLayers(); RefreshStatus(); } };
+                thumbBorder.MouseLeftButtonDown += (s, e) => { if (e.ClickCount > 1) return; e.Handled = true; pick(); Doc.EditMask(false); };
+                maskBorder.MouseLeftButtonDown += (s, e) => { e.Handled = true; ClickMask(l, (Keyboard.Modifiers & ModifierKeys.Shift) != 0); };
+                maskBorder.MouseRightButtonUp += (s, e) => { e.Handled = true; pick(); var cm = MaskMenu(); cm.Placement = PlacementMode.MousePoint; cm.IsOpen = true; };
+                Grid.SetColumn(maskBorder, 2); g.Children.Add(maskBorder);
+            }
             // v1.1: no outlines - the picked layer is tinted, the others light up under the mouse
             var row = new Border { Child = g, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 1, 0, 1), Padding = new Thickness(2, 0, 4, 0), Background = active ? Ui.Res("SelBg") : Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Double-click for properties" };
             if (!active) { row.MouseEnter += (s, e) => row.Background = Ui.Res("HoverBg"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent; }
@@ -929,6 +991,13 @@ namespace HallowPaint
                 if (Doc.Active != index) { Doc.Active = index; RefreshLayers(); RefreshStatus(); }
             };
             return row;
+        }
+        public void ClickMask(Layer l, bool toggle)
+        {
+            if (toggle) { Masks.SetOff(Doc, l, !l.MaskOff); return; }
+            int i = Doc.Layers.IndexOf(l); if (i < 0) return;
+            if (Doc.Active != i) { Doc.Active = i; RefreshLayers(); RefreshStatus(); }
+            Doc.EditMask(true);
         }
         // a small picture of a layer over a checkerboard (nearest samples - cheap even for 8K)
         public static BitmapSource Thumb(Surface s, int maxW, int maxH)
@@ -947,7 +1016,7 @@ namespace HallowPaint
             }
             var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4); b.Freeze(); return b;
         }
-        void RefreshThumbs() { if (Doc == null) return; foreach (var kv in thumbs) kv.Value.Source = Thumb(kv.Key.S, 100, 72); }
+        void RefreshThumbs() { if (Doc == null) return; foreach (var kv in thumbs) kv.Value.Source = Thumb(kv.Key.S, 100, 72); foreach (var kv in maskThumbs) if (kv.Key.Mask != null) kv.Value.Source = Thumb(kv.Key.Mask, 80, 72); }
         // v1.5: Layers > Animation - saving as .gif writes each visible layer as a frame (bottom first), with its delay
         public void ToggleAnimation()
         {
@@ -979,7 +1048,7 @@ namespace HallowPaint
             stSize.Text = Doc.W + " x " + Doc.H + " px  -  " + Doc.Layers.Count + (Doc.Layers.Count == 1 ? " layer" : " layers");
             stSel.Text = Doc.Sel == null ? "" : "Selection " + Doc.Sel.Bounds.W + " x " + Doc.Sel.Bounds.H;
             stMem.Text = "Undo " + Doc.History.UndoCount + "  -  " + Sizes.Mb(Doc.History.Bytes);
-            stTool.Text = Host.Transforming ? TransformHintFor(Host.Transform.Kind) : ToolInfo.Get(T.Tool).Hint;
+            stTool.Text = Host.Transforming ? TransformHintFor(Host.Transform.Kind) : (Doc.OnMask ? "On the mask of \"" + Doc.ActiveLayer.Name + "\" - " : "") + ToolInfo.Get(T.Tool).Hint;
         }
         void RefreshZoom()
         {
@@ -1002,7 +1071,7 @@ namespace HallowPaint
         // copy: the selection's pixels of the active layer (or the whole picture with merged), cropped to the selection's bounds
         public Surface CopySurface(bool merged)
         {
-            var src = merged ? new Surface(Doc.W, Doc.H, Doc.Comp) : Doc.ActiveLayer.S;
+            var src = merged ? new Surface(Doc.W, Doc.H, Doc.Comp) : Doc.OnMask ? Doc.Target : Masks.Seen(Doc.ActiveLayer);   // v1.7: as its mask shows it
             var r = Doc.Sel == null ? Doc.Bounds : Doc.Sel.Bounds;
             var o = new Surface(r.W, r.H, src.CopyRect(r));
             if (Doc.Sel != null && !Doc.Sel.IsRect) for (int y = 0; y < r.H; y++) for (int x = 0; x < r.W; x++) o.P[y * r.W + x] = Ops.MoveOp.Lift(o.P[y * r.W + x], Doc.Sel.M[(r.Y + y) * Doc.W + r.X + x]);
@@ -1056,7 +1125,7 @@ namespace HallowPaint
             if (saveAs || path == null || ImageIO.Kind(path) == "ico" || cantWrite)
             {
                 var formats = ImageIO.SaveFormats(Codecs.Live);
-                var kind = Doc.Animated && Doc.Layers.Count > 1 ? "gif" : Doc.Layers.Count > 1 ? "hpaint" : path == null ? "png" : ImageIO.Kind(path);
+                var kind = Doc.Animated && Doc.Layers.Count > 1 ? "gif" : Doc.HasLayers ? "hpaint" : path == null ? "png" : ImageIO.Kind(path);
                 if (formats.All(f => f.Kind != kind)) kind = "png";
                 var ext = formats.First(f => f.Kind == kind).Ext;
                 var dlg = new Microsoft.Win32.SaveFileDialog { Filter = ImageIO.SaveFilterFor(formats), FileName = System.IO.Path.GetFileNameWithoutExtension(Doc.Name) + ext, AddExtension = true, OverwritePrompt = true };
@@ -1078,7 +1147,7 @@ namespace HallowPaint
                 var kind = ImageIO.Kind(path);
                 if (kind == "gif" && Doc.Animated && Doc.Layers.Count > 1) { int nf = GifAnim.FrameLayers(Doc).Count; C.Flash("image", "Saved an animated GIF (" + nf + (nf == 1 ? " frame" : " frames") + "). Save as .hpaint to keep the layers' own settings too.", 4); }
                 else if (kind == "gif" && Doc.Layers.Count > 1) C.Flash("layer-group", "Saved flattened. Turn on Layers > Animation to save each layer as a frame.", 5);
-                else if (Doc.Layers.Count > 1 && kind != "hpaint") C.Flash("layer-group", "Saved flattened. Save as .hpaint to keep the layers.", 4);
+                else if (Doc.HasLayers && kind != "hpaint") C.Flash("layer-group", "Saved flattened. Save as .hpaint to keep the layers" + (Doc.Layers.Exists(l => l.Mask != null) ? " and masks." : "."), 4);
                 else if (Doc.Meta != null && C.S.KeepMetadata && kind != "hpaint" && !ImageIO.LastSaveKeptMeta) C.Flash("floppy-disk", "Saved. Hallow Paint can't put the photo details (camera, date, location) into a " + StartList.KindLabel(path) + " file, so they were left out.", 4);
                 else C.Flash("floppy-disk", "Saved.", 1.5);
                 return true;

@@ -77,8 +77,8 @@ namespace HallowPaint
             var enc = new GifBitmapEncoder();
             foreach (var l in frames)
             {
-                var s = l.S;
-                if (l.Opacity < 255) { s = s.Clone(); for (int i = 0; i < s.P.Length; i++) s.P[i] = Px.WithAlpha(s.P[i], Px.Div255(Px.A(s.P[i]) * l.Opacity)); }
+                var s = Masks.Seen(l);   // v1.7: with its mask
+                if (l.Opacity < 255) { if (s == l.S) s = s.Clone(); for (int i = 0; i < s.P.Length; i++) s.P[i] = Px.WithAlpha(s.P[i], Px.Div255(Px.A(s.P[i]) * l.Opacity)); }
                 enc.Frames.Add(BitmapFrame.Create(ImageIO.ToBitmap(s)));
             }
             byte[] bytes; using (var ms = new MemoryStream()) { enc.Save(ms); bytes = ms.ToArray(); }

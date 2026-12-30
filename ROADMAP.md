@@ -1,6 +1,11 @@
 # Hallow Paint roadmap
 
-## 1.6 (this release) - more blend modes, effects
+## 1.7 (this release) - layer masks, curves and levels per channel
+Layer masks: add (show everything, or from the selection), paint on them with the normal tools, turn off / on, invert, apply, delete;
+they follow resize, canvas size, crop, rotate, flip, move and free transform, and are kept in .hpaint (older versions show the whole
+layer). Levels and curves for RGB together or for red, green or blue alone.
+
+## 1.6 - more blend modes, effects
 Nine more blend modes (darken, lighten, colour dodge / burn, difference, hue / saturation / colour / luminosity; W3C formulas, kept in
 .hpaint, older versions show them as normal). Effects with live preview, inside the selection: vignette, noise (repeatable seed),
 outline and drop shadow (following the layer's transparency). Auto levels (one click, or Auto in the Levels window).
@@ -46,9 +51,9 @@ status.json, recovery on quit, crash reports, updater, per-monitor DPI.
 - Brush tilt (a pen's tilt shaping the dab).
 - Multithreaded flood fill / magic wand for 8K+ pictures (today ~0.4-0.5 s).
 
-## 1.7 - layers (next)
-- Layer masks; adjustment layers (non-destructive levels / curves / hue).
-- Per-channel curves and levels.
+## Next - layers
+- Adjustment layers (non-destructive levels / curves / hue), with masks of their own.
+- Masks: view the mask alone, feather / density, unlink a mask from its layer.
 
 ## Later
 - Drag tabs between windows.

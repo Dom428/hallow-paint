@@ -229,7 +229,7 @@ namespace HallowPaint
                         if (Doc.Sel == null) { Flash("Nothing is selected - \"outline only\" moves the selection's outline."); return false; }
                         outlineFrom = Doc.Sel; drag = "outline"; break;
                     }
-                    move = new Ops.MoveOp(Doc); moveText = Doc.Sel == null && Doc.ActiveLayer.Text != null ? Doc.ActiveLayer : null; drag = "move"; break;
+                    move = new Ops.MoveOp(Doc); moveText = Doc.Sel == null && !Doc.OnMask && Doc.ActiveLayer.Text != null ? Doc.ActiveLayer : null; drag = "move"; break;
                 case "text":
                     StartText(start); return false;
                 case "lasso":
@@ -297,7 +297,7 @@ namespace HallowPaint
                     {
                         // v1.5: a text layer moved as a whole stays editable (its words are drawn again in the new place)
                         int mdx = move.Dx, mdy = move.Dy; var tl = moveText; moveText = null; move.Cancel(); move = null;
-                        if (mdx != 0 || mdy != 0) { var t = tl.Text.Copy(); t.X += mdx; t.Y += mdy; TextLayers.Edit(Doc, tl, t, "Move text"); } else Doc.TouchAll();
+                        if (mdx != 0 || mdy != 0) TextLayers.Move(Doc, tl, mdx, mdy, "Move text"); else Doc.TouchAll();
                         Doc.FireStructure(); Done(); break;
                     }
                     move.End(); move = null; Doc.FireStructure(); Done(); break;
@@ -525,11 +525,11 @@ namespace HallowPaint
             }
             else
             {
-                if (Doc.Sel == null && Doc.ActiveLayer.Text != null)
+                if (Doc.Sel == null && !Doc.OnMask && Doc.ActiveLayer.Text != null)
                 {
                     // v1.5: a text layer nudges as text (still editable)
-                    var tl = Doc.ActiveLayer; var t = tl.Text.Copy(); t.X += dx; t.Y += dy; var was = h.LastDone;
-                    TextLayers.Edit(Doc, tl, t, "Nudge text"); if (h.LastDone != was) e = h.LastDone;
+                    var was = h.LastDone;
+                    TextLayers.Move(Doc, Doc.ActiveLayer, dx, dy, "Nudge text"); if (h.LastDone != was) e = h.LastDone;
                 }
                 else
                 {
@@ -607,6 +607,12 @@ namespace HallowPaint
         {
             if (Doc == null) return;
             var tool = T.Tool;
+            // v1.7: an accent frame around the picture while its layer mask is being painted
+            if (Doc.OnMask)
+            {
+                var fr = new Rect(View.ToDip(new Point(0, 0)), View.ToDip(new Point(Doc.W, Doc.H))); fr.Inflate(2.5, 2.5);
+                var fp = new Pen(Accent.Brush, 3); fp.Freeze(); dc.DrawRectangle(null, fp, fr);
+            }
             if (drag == "shape" || drag == "lasso" || drag == "move")
             {
                 if (tool == "rect-select" || tool == "ellipse-select" || (drag == "move" && Doc.Sel != null))

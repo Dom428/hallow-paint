@@ -33,7 +33,7 @@ namespace HallowPaint
     // its own dabs overlap; the colour is always mixed with the pixels from before the stroke.
     public class Stroke
     {
-        readonly Document doc; readonly Surface s; readonly TileBackup bk; readonly byte[] cov; readonly Selection sel;
+        readonly Document doc; readonly Surface s; readonly TileBackup bk; readonly byte[] cov; readonly Selection sel; readonly bool onMask;
         public readonly StrokeKind Kind; public readonly BrushSettings B; public readonly uint Color;
         public int CloneDx, CloneDy;       // clone: the source is this far from the brush
         public uint Target;                // recolour: the colour being replaced
@@ -45,7 +45,7 @@ namespace HallowPaint
 
         public Stroke(Document d, StrokeKind kind, BrushSettings b, uint color)
         {
-            doc = d; s = d.ActiveLayer.S; bk = new TileBackup(s); cov = d.Scratch; sel = d.Sel; Kind = kind; B = b; Color = color;
+            doc = d; s = d.Target; onMask = d.OnMask; bk = new TileBackup(s); cov = d.Scratch; sel = d.Sel; Kind = kind; B = b; Color = onMask ? Masks.Ink(color) : color;
         }
         public double RadiusAt(double pressure)
         {
@@ -132,6 +132,7 @@ namespace HallowPaint
                 for (int i = 0; i < pickN; i++)
                 {
                     int x = icx - h + i, y = icy - h + j;
+                    if (onMask) { x = Math.Max(0, Math.Min(s.W - 1, x)); y = Math.Max(0, Math.Min(s.H - 1, y)); }   // a mask has no see-through outside to pick up
                     pick[j * pickN + i] = x < 0 || y < 0 || x >= s.W || y >= s.H ? 0 : s.P[y * s.W + x];
                 }
         }
@@ -149,7 +150,7 @@ namespace HallowPaint
             switch (Kind)
             {
                 case StrokeKind.Brush: return Px.Over(orig, Color, eff, BlendMode.Normal);
-                case StrokeKind.Eraser: return Px.WithAlpha(orig, Px.Div255(Px.A(orig) * (255 - eff)));
+                case StrokeKind.Eraser: if (onMask) return Px.Lerp(orig, Masks.Hide, eff); return Px.WithAlpha(orig, Px.Div255(Px.A(orig) * (255 - eff)));
                 case StrokeKind.Clone:
                     {
                         int sx = x + CloneDx, sy = y + CloneDy;
@@ -157,7 +158,7 @@ namespace HallowPaint
                         return Px.Lerp(orig, bk.Orig(sx, sy), eff);
                     }
                 case StrokeKind.Blur: return Px.Lerp(orig, BoxAt(x, y, Math.Max(1, B.Strength)), eff);
-                case StrokeKind.Recolor: return Recolor(orig, Target, Color, B.Tolerance, eff);
+                case StrokeKind.Recolor: return Recolor(orig, onMask ? Masks.Solid(Target) : Target, Color, B.Tolerance, eff);
                 default: return Px.Lerp(orig, BlockAt(x, y, Math.Max(2, B.Strength)), eff);
             }
         }
@@ -206,7 +207,7 @@ namespace HallowPaint
             // clear the coverage buffer where this stroke used it
             bk.ForEachTile(r => { for (int y = r.Y; y < r.Bottom; y++) Array.Clear(cov, y * s.W + r.X, r.W); });
             if (bk.Count == 0) return null;
-            var e = new UndoEntry { Name = name, Patches = bk.ChangedPatches(), Dirty = Dirty };
+            var e = new UndoEntry { Name = Masks.Step(name, onMask), Patches = bk.ChangedPatches(), Dirty = Dirty };
             if (e.Patches.Count == 0) return null;
             doc.History.Push(e);
             return e;
@@ -230,9 +231,9 @@ namespace HallowPaint
         // ---- pencil: exactly the colour, one pixel wide, no smoothing (Bresenham between points)
         public class PencilStroke
         {
-            readonly Document doc; readonly Surface s; readonly TileBackup bk; readonly Selection sel; readonly uint color;
+            readonly Document doc; readonly Surface s; readonly TileBackup bk; readonly Selection sel; readonly uint color; readonly bool onMask;
             int lx, ly; bool begun; public PxRect Dirty;
-            public PencilStroke(Document d, uint c) { doc = d; s = d.ActiveLayer.S; bk = new TileBackup(s); sel = d.Sel; color = c; }
+            public PencilStroke(Document d, uint c) { doc = d; s = d.Target; onMask = d.OnMask; bk = new TileBackup(s); sel = d.Sel; color = onMask ? Masks.Solid(c) : c; }
             public PxRect To(int x, int y)
             {
                 var changed = new PxRect();
@@ -258,7 +259,7 @@ namespace HallowPaint
             public UndoEntry End()
             {
                 var p = bk.ChangedPatches(); if (p.Count == 0) return null;
-                var e = new UndoEntry { Name = "Pencil", Patches = p, Dirty = Dirty }; doc.History.Push(e); return e;
+                var e = new UndoEntry { Name = Masks.Step("Pencil", onMask), Patches = p, Dirty = Dirty }; doc.History.Push(e); return e;
             }
         }
 
@@ -313,7 +314,7 @@ namespace HallowPaint
         {
             if (x < 0 || y < 0 || x >= d.W || y >= d.H) return null;
             if (d.Sel != null && !d.Sel.In(x, y)) return null;
-            var s = d.ActiveLayer.S; PxRect bounds;
+            var s = d.Target; PxRect bounds; if (d.OnMask) color = Masks.Solid(color);
             var m = Region(sampleImage ? d.Comp : s.P, d.W, d.H, x, y, TolFromPercent(tolPct), contiguous, out bounds);
             if (bounds.IsEmpty) return null;
             var bk = new TileBackup(s); bk.Ensure(bounds);
@@ -330,14 +331,14 @@ namespace HallowPaint
         static UndoEntry Finish(Document d, TileBackup bk, string name, PxRect dirty)
         {
             var p = bk.ChangedPatches(); if (p.Count == 0) return null;
-            var e = new UndoEntry { Name = name, Patches = p, Dirty = dirty }; d.History.Push(e); d.Touch(dirty); return e;
+            var e = new UndoEntry { Name = Masks.Step(name, bk.S != d.ActiveLayer.S), Patches = p, Dirty = dirty }; d.History.Push(e); d.Touch(dirty); return e;
         }
 
         // ---- magic wand: a selection from a flood region (combined with the current one by mode)
         public static Selection Wand(Document d, int x, int y, double tolPct, bool contiguous, bool sampleImage)
         {
             if (x < 0 || y < 0 || x >= d.W || y >= d.H) return null;
-            PxRect b; var m = Region(sampleImage ? d.Comp : d.ActiveLayer.S.P, d.W, d.H, x, y, TolFromPercent(tolPct), contiguous, out b);
+            PxRect b; var m = Region(sampleImage ? d.Comp : d.Target.P, d.W, d.H, x, y, TolFromPercent(tolPct), contiguous, out b);
             var s = new Selection(d.W, d.H); Buffer.BlockCopy(m, 0, s.M, 0, m.Length); s.Bounds = b; return s;
         }
 
@@ -345,13 +346,14 @@ namespace HallowPaint
         public static uint Pick(Document d, int x, int y, bool sampleImage)
         {
             if (x < 0 || y < 0 || x >= d.W || y >= d.H) return 0;
-            return sampleImage ? d.Comp[y * d.W + x] : d.ActiveLayer.S.P[y * d.W + x];
+            return sampleImage ? d.Comp[y * d.W + x] : d.Target.P[y * d.W + x];
         }
 
         // ---- delete / fill the selection (everything when there's none)
         public static UndoEntry FillSelection(Document d, uint color, string name)
         {
-            var s = d.ActiveLayer.S; var sel = d.Sel; var r = sel == null ? d.Bounds : sel.Bounds; if (r.IsEmpty) return null;
+            if (d.OnMask) color = Masks.Solid(color);   // erasing a mask (0) hides
+            var s = d.Target; var sel = d.Sel; var r = sel == null ? d.Bounds : sel.Bounds; if (r.IsEmpty) return null;
             var bk = new TileBackup(s); bk.Ensure(r);
             for (int y = r.Y; y < r.Bottom; y++) for (int x = r.X; x < r.Right; x++)
                 {
@@ -377,7 +379,7 @@ namespace HallowPaint
             using (var dc = dv.RenderOpen()) dc.DrawDrawing(dg);
             var rtb = new RenderTargetBitmap(r.W, r.H, 96, 96, PixelFormats.Pbgra32); rtb.Render(dv);
             var buf = new uint[r.W * r.H]; rtb.CopyPixels(buf, r.W * 4, 0);
-            var s = d.ActiveLayer.S; var sel = d.Sel; var bk = new TileBackup(s); bk.Ensure(r);
+            var s = d.Target; bool onMask = d.OnMask; var sel = d.Sel; var bk = new TileBackup(s); bk.Ensure(r);
             for (int y = 0; y < r.H; y++)
                 for (int x = 0; x < r.W; x++)
                 {
@@ -385,6 +387,7 @@ namespace HallowPaint
                     int ix = r.X + x, iy = r.Y + y, i = iy * d.W + ix;
                     if (sel != null && sel.M[i] == 0) continue;
                     uint straight = a == 255 ? p : Px.Argb(a, Math.Min(255, (Px.R(p) * 255 + a / 2) / a), Math.Min(255, (Px.G(p) * 255 + a / 2) / a), Math.Min(255, (Px.B(p) * 255 + a / 2) / a));
+                    if (onMask) straight = Masks.Ink(straight);
                     s.P[i] = Px.Over(s.P[i], straight, Selection.At(sel, i), BlendMode.Normal);
                 }
             return Finish(d, bk, name, r);
@@ -440,7 +443,8 @@ namespace HallowPaint
         {
             var r = box.Intersect(d.Bounds); if (d.Sel != null) r = r.Intersect(d.Sel.Bounds); if (r.IsEmpty) return null;
             double cx = box.X + box.W / 2.0, cy = box.Y + box.H / 2.0, rx = box.W / 2.0, ry = box.H / 2.0, ix = rx - t, iy = ry - t;
-            var s = d.ActiveLayer.S; var sel = d.Sel; var bk = new TileBackup(s); bk.Ensure(r);
+            if (d.OnMask) { outline = Masks.Ink(outline); fill = Masks.Ink(fill); }
+            var s = d.Target; var sel = d.Sel; var bk = new TileBackup(s); bk.Ensure(r);
             for (int y = r.Y; y < r.Bottom; y++)
                 for (int x = r.X; x < r.Right; x++)
                 {
@@ -484,9 +488,12 @@ namespace HallowPaint
         {
             readonly Document doc; readonly Surface s; readonly TileBackup bk; readonly Selection sel0; readonly PxRect src;
             readonly uint[] lifted; public int Dx, Dy; PxRect lastDest;
+            // v1.7: a move on a mask leaves the mask's "outside" shade behind; a whole layer takes its mask along (link)
+            readonly bool onMask; readonly uint outside; readonly Surface link, link0;
             public MoveOp(Document d)
             {
-                doc = d; s = d.ActiveLayer.S; bk = new TileBackup(s); sel0 = d.Sel;
+                doc = d; s = d.Target; onMask = d.OnMask; if (onMask) outside = Masks.Outside(s); bk = new TileBackup(s); sel0 = d.Sel;
+                if (!onMask && sel0 == null && d.ActiveLayer.Mask != null) { link = d.ActiveLayer.Mask; link0 = link.Clone(); }
                 src = sel0 == null ? d.Bounds : sel0.Bounds;
                 lifted = s.CopyRect(src); bk.Ensure(src);
                 if (sel0 != null) for (int y = 0; y < src.H; y++) for (int x = 0; x < src.W; x++) { int m = sel0.M[(src.Y + y) * d.W + src.X + x]; if (m < 255) lifted[y * src.W + x] = Lift(lifted[y * src.W + x], m); }
@@ -503,7 +510,7 @@ namespace HallowPaint
                 var dest = new PxRect(src.X + dx, src.Y + dy, src.W, src.H).Intersect(s.Bounds);
                 bk.Ensure(dest);
                 bk.RestoreAll();
-                for (int y = src.Y; y < src.Bottom; y++) for (int x = src.X; x < src.Right; x++) { int i = y * s.W + x; s.P[i] = Leave(s.P[i], Selection.At(sel0, i)); }
+                for (int y = src.Y; y < src.Bottom; y++) for (int x = src.X; x < src.Right; x++) { int i = y * s.W + x; int m = Selection.At(sel0, i); s.P[i] = onMask ? Px.Lerp(s.P[i], outside, m) : Leave(s.P[i], m); }
                 for (int y = 0; y < src.H; y++)
                 {
                     int ty = src.Y + y + dy; if (ty < 0 || ty >= s.H) continue;
@@ -514,24 +521,26 @@ namespace HallowPaint
                         int i = ty * s.W + tx; s.P[i] = Px.Over(s.P[i], c, 255, BlendMode.Normal);
                     }
                 }
+                if (link != null) Buffer.BlockCopy(Masks.Shifted(link0, dx, dy).P, 0, link.P, 0, link.P.Length * 4);
                 var changed = src.Union(lastDest).Union(dest); lastDest = dest; return changed;
             }
             public UndoEntry End()
             {
-                if (Dx == 0 && Dy == 0) { bk.RestoreAll(); return null; }
-                var e = new UndoEntry { Name = Name, Patches = bk.ChangedPatches(), Dirty = src.Union(lastDest) };
+                if (Dx == 0 && Dy == 0) { Cancel(); return null; }
+                var e = new UndoEntry { Name = Masks.Step(Name, onMask), Patches = bk.ChangedPatches(), Dirty = src.Union(lastDest) };
+                if (link != null) e.Patches.Add(new RectPatch(link, link.Bounds, link0.P));
                 if (sel0 != null) { e.HasSel = true; e.SelBefore = sel0; e.SelAfter = sel0.Offset(Dx, Dy); doc.Sel = e.SelAfter.IsEmpty ? null : e.SelAfter; e.SelAfter = doc.Sel; }
                 doc.History.Push(e); return e;
             }
-            public void Cancel() { bk.RestoreAll(); }
+            public void Cancel() { bk.RestoreAll(); if (link != null) Buffer.BlockCopy(link0.P, 0, link.P, 0, link.P.Length * 4); }
         }
 
         // ---- v1.2: gradient - linear (along the drag) or radial (from the start outwards), colour to colour or to transparent,
         // blended over the layer inside the selection. Draw() can run again and again while dragging (it starts from the pixels before).
         public class GradientOp
         {
-            readonly Document doc; readonly Surface s; readonly TileBackup bk; readonly Selection sel; public readonly PxRect Area;
-            public GradientOp(Document d) { doc = d; s = d.ActiveLayer.S; bk = new TileBackup(s); sel = d.Sel; Area = sel == null ? d.Bounds : sel.Bounds; }
+            readonly Document doc; readonly Surface s; readonly TileBackup bk; readonly Selection sel; readonly bool onMask; public readonly PxRect Area;
+            public GradientOp(Document d) { doc = d; s = d.Target; onMask = d.OnMask; bk = new TileBackup(s); sel = d.Sel; Area = sel == null ? d.Bounds : sel.Bounds; }
             public bool Drawn;
             public PxRect Draw(Point a, Point b, bool radial, uint c1, uint c2, double opacity)
             {
@@ -543,6 +552,7 @@ namespace HallowPaint
             public PxRect Draw(Point a, Point b, bool radial, uint[] lut, double opacity)
             {
                 if (Area.IsEmpty) return new PxRect();
+                if (onMask) lut = lut.Select(Masks.Ink).ToArray();
                 bk.Ensure(Area); bk.RestoreAll(); Drawn = false;
                 double vx = b.X - a.X, vy = b.Y - a.Y, len2 = vx * vx + vy * vy;
                 if (len2 < 0.25) return Area;   // a click, not a drag: nothing yet
@@ -566,7 +576,7 @@ namespace HallowPaint
             {
                 if (!Drawn) { bk.RestoreAll(); return null; }
                 var p = bk.ChangedPatches(); if (p.Count == 0) return null;
-                var e = new UndoEntry { Name = "Gradient", Patches = p, Dirty = Area }; doc.History.Push(e); return e;
+                var e = new UndoEntry { Name = Masks.Step("Gradient", onMask), Patches = p, Dirty = Area }; doc.History.Push(e); return e;
             }
             public void Cancel() { bk.RestoreAll(); Drawn = false; }
         }

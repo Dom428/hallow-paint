@@ -167,7 +167,7 @@ namespace HallowPaint
         // Adjustments > Auto levels: one undo step, or null when there's nothing to do
         public static UndoEntry AutoLevels(Document d)
         {
-            var r = d.Sel == null ? d.Bounds : d.Sel.Bounds; var a = AutoRange(d.ActiveLayer.S, r, d.Sel); if (a == null) return null;
+            var r = d.Sel == null ? d.Bounds : d.Sel.Bounds; var a = AutoRange(d.Target, r, d.Sel); if (a == null) return null;
             return Adjust.Apply(d, AdjustKind.AutoLevels, new AdjustParams { InBlack = a[0], InWhite = a[1] });
         }
     }

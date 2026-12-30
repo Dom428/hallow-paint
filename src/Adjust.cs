@@ -25,7 +25,20 @@ namespace HallowPaint
         public double Width = 4;                            // outline, px
         public int Dx = 8, Dy = 8;                          // drop shadow offset, px
         public uint Color = 0xFF000000; public double Opacity = 100;   // outline / drop shadow
-        public AdjustParams Clone() { var p = (AdjustParams)MemberwiseClone(); p.Curve = Curve.Select(c => new[] { c[0], c[1] }).ToList(); return p; }
+        // v1.7: levels and curves for one channel, used before the ones above (which stay "RGB", all three together). null = none.
+        public AdjustParams[] Channels;                     // red, green, blue
+        public AdjustParams For(int channel)                // 0 = RGB, 1 red, 2 green, 3 blue
+        {
+            if (channel == 0) return this;
+            if (Channels == null) Channels = new[] { new AdjustParams(), new AdjustParams(), new AdjustParams() };
+            return Channels[channel - 1];
+        }
+        public AdjustParams Clone()
+        {
+            var p = (AdjustParams)MemberwiseClone(); p.Curve = Curve.Select(c => new[] { c[0], c[1] }).ToList();
+            if (Channels != null) p.Channels = Channels.Select(c => c.Clone()).ToArray();
+            return p;
+        }
     }
 
     public static class Adjust
@@ -45,7 +58,7 @@ namespace HallowPaint
         static int C(double v) { return v <= 0 ? 0 : v >= 255 ? 255 : (int)(v + 0.5); }
         static byte B(double v) { return (byte)C(v); }
 
-        // ---- look-up tables (same table for R, G and B; alpha is never changed)
+        // ---- look-up tables (alpha is never changed). The same table for R, G and B...
         public static byte[] Lut(AdjustKind k, AdjustParams p)
         {
             var t = new byte[256];
@@ -76,6 +89,13 @@ namespace HallowPaint
                 default: for (int i = 0; i < 256; i++) t[i] = (byte)i; break;
             }
             return t;
+        }
+        // ...or, v1.7, one each: the channel's own levels / curve, then the RGB one
+        public static byte[][] Luts(AdjustKind k, AdjustParams p)
+        {
+            var all = Lut(k, p);
+            if (p.Channels == null || (k != AdjustKind.Levels && k != AdjustKind.Curves)) return new[] { all, all, all };
+            return p.Channels.Select(c => Lut(k, c).Select(v => all[v]).ToArray()).ToArray();
         }
         // monotone cubic (Fritsch-Carlson) through the points: never overshoots, so a gentle S stays gentle
         public static byte[] CurveLut(List<int[]> pts)
@@ -143,10 +163,10 @@ namespace HallowPaint
                         }
                     default:
                         {
-                            var t = Lut(k, p);
+                            var t = Luts(k, p); byte[] tr = t[0], tg = t[1], tb = t[2];
                             Parallel.For(0, r.H, po, y =>
                             {
-                                for (int x = 0; x < r.W; x++) { uint c = src.P[(r.Y + y) * src.W + r.X + x]; o[y * r.W + x] = (c & 0xFF000000) | ((uint)t[(c >> 16) & 255] << 16) | ((uint)t[(c >> 8) & 255] << 8) | t[c & 255]; }
+                                for (int x = 0; x < r.W; x++) { uint c = src.P[(r.Y + y) * src.W + r.X + x]; o[y * r.W + x] = (c & 0xFF000000) | ((uint)tr[(c >> 16) & 255] << 16) | ((uint)tg[(c >> 8) & 255] << 8) | tb[c & 255]; }
                             });
                             break;
                         }
@@ -247,11 +267,11 @@ namespace HallowPaint
         // one-shot adjustment (no dialog): the active layer, inside the selection, as one undo step
         public static UndoEntry Apply(Document d, AdjustKind k, AdjustParams p)
         {
-            var s = d.ActiveLayer.S; var r = d.Sel == null ? d.Bounds : d.Sel.Bounds; if (r.IsEmpty) return null;
-            var o = Run(k, p, s, r, CancellationToken.None);
+            var s = d.Target; var r = d.Sel == null ? d.Bounds : d.Sel.Bounds; if (r.IsEmpty) return null;
+            var o = Run(k, p, s, r, CancellationToken.None); if (d.OnMask) Masks.ToGrey(o);
             var before = s.CopyRect(r); Mask(o, before, r, d.Sel);
             s.PutRect(r, o);
-            var e = new UndoEntry { Name = Title(k), Patches = { new RectPatch(s, r, before) }, Dirty = r };
+            var e = new UndoEntry { Name = Masks.Step(Title(k), d.OnMask), Patches = { new RectPatch(s, r, before) }, Dirty = r };
             d.History.Push(e); d.Touch(r); return e;
         }
 
@@ -328,11 +348,13 @@ namespace HallowPaint
             });
             return o;
         }
+        // v1.7: a change of the whole picture goes over the masks too (null = that layer has none)
+        static List<Surface> OnMasks(Document d, Func<Surface, Surface> f) { return d.Layers.Select(l => l.Mask == null ? null : f(l.Mask)).ToList(); }
         public static void ResizeImage(Document d, int nw, int nh, Resampling mode)
         {
             if (nw == d.W && nh == d.H) return;
-            var news = d.Layers.Select(l => Resize(l.S, nw, nh, mode)).ToList();
-            d.Structural("Resize image", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Text = null; } d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
+            var news = d.Layers.Select(l => Resize(l.S, nw, nh, mode)).ToList(); var masks = OnMasks(d, m => Resize(m, nw, nh, mode));
+            d.Structural("Resize image", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Mask = masks[i]; d.Layers[i].Text = null; } d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
         }
         // anchor: 0..8 (row-major 3 x 3: 0 = top-left, 4 = centre, 8 = bottom-right); new area is transparent
         public static void CanvasSize(Document d, int nw, int nh, int anchor)
@@ -340,8 +362,8 @@ namespace HallowPaint
             if (nw == d.W && nh == d.H) return;
             int ax = anchor % 3, ay = anchor / 3;
             int ox = ax == 0 ? 0 : ax == 1 ? (nw - d.W) / 2 : nw - d.W, oy = ay == 0 ? 0 : ay == 1 ? (nh - d.H) / 2 : nh - d.H;
-            var news = d.Layers.Select(l => Place(l.S, nw, nh, ox, oy)).ToList();
-            d.Structural("Canvas size", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Text = Shifted(d.Layers[i].Text, ox, oy); } d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
+            var news = d.Layers.Select(l => Place(l.S, nw, nh, ox, oy)).ToList(); var masks = OnMasks(d, m => Masks.Place(m, nw, nh, ox, oy));
+            d.Structural("Canvas size", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Mask = masks[i]; d.Layers[i].Text = Shifted(d.Layers[i].Text, ox, oy); } d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
         }
         static Surface Place(Surface s, int nw, int nh, int ox, int oy)
         {
@@ -379,19 +401,19 @@ namespace HallowPaint
         }
         public static void RotateImage(Document d, int quarters)
         {
-            var news = d.Layers.Select(l => Rotate(l.S, quarters)).ToList();
+            var news = d.Layers.Select(l => Rotate(l.S, quarters)).ToList(); var masks = OnMasks(d, m => Rotate(m, quarters));
             int nw = news[0].W, nh = news[0].H;
-            d.Structural(quarters == 1 ? "Rotate 90 right" : quarters == 3 ? "Rotate 90 left" : "Rotate 180", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Text = null; } d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
+            d.Structural(quarters == 1 ? "Rotate 90 right" : quarters == 3 ? "Rotate 90 left" : "Rotate 180", () => { d.W = nw; d.H = nh; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Mask = masks[i]; d.Layers[i].Text = null; } d.Comp = new uint[nw * nh]; d.Sel = null; }, true);
         }
         public static void FlipImage(Document d, bool horizontal)
         {
-            var news = d.Layers.Select(l => Flip(l.S, horizontal)).ToList();
-            d.Structural(horizontal ? "Flip horizontal" : "Flip vertical", () => { for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Text = null; } d.Sel = null; }, true);
+            var news = d.Layers.Select(l => Flip(l.S, horizontal)).ToList(); var masks = OnMasks(d, m => Flip(m, horizontal));
+            d.Structural(horizontal ? "Flip horizontal" : "Flip vertical", () => { for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Mask = masks[i]; d.Layers[i].Text = null; } d.Sel = null; }, true);
         }
         public static void FlipLayer(Document d, bool horizontal)
         {
-            var l = d.ActiveLayer; var n = Flip(l.S, horizontal);
-            d.Structural(horizontal ? "Flip layer horizontal" : "Flip layer vertical", () => { l.S = n; l.Text = null; });
+            var l = d.ActiveLayer; var n = Flip(l.S, horizontal); var nm = l.Mask == null ? null : Flip(l.Mask, horizontal);
+            d.Structural(horizontal ? "Flip layer horizontal" : "Flip layer vertical", () => { l.S = n; l.Mask = nm; l.Text = null; });
         }
         // crop every layer to the selection's bounds; pixels outside a non-rectangular selection become transparent
         public static void CropToSelection(Document d)
@@ -404,7 +426,8 @@ namespace HallowPaint
                 if (!sel.IsRect) for (int y = 0; y < r.H; y++) for (int x = 0; x < r.W; x++) o.P[y * r.W + x] = Ops.MoveOp.Lift(o.P[y * r.W + x], sel.M[(r.Y + y) * d.W + r.X + x]);
                 return o;
             }).ToList();
-            d.Structural("Crop to selection", () => { d.W = r.W; d.H = r.H; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Text = sel.IsRect ? Shifted(d.Layers[i].Text, -r.X, -r.Y) : null; } d.Comp = new uint[r.W * r.H]; d.Sel = null; }, true);
+            var masks = OnMasks(d, m => new Surface(r.W, r.H, m.CopyRect(r)));
+            d.Structural("Crop to selection", () => { d.W = r.W; d.H = r.H; for (int i = 0; i < d.Layers.Count; i++) { d.Layers[i].S = news[i]; d.Layers[i].Mask = masks[i]; d.Layers[i].Text = sel.IsRect ? Shifted(d.Layers[i].Text, -r.X, -r.Y) : null; } d.Comp = new uint[r.W * r.H]; d.Sel = null; }, true);
         }
 
         // ---- layers
@@ -440,13 +463,14 @@ namespace HallowPaint
         {
             int i = d.Active; if (i <= 0) return;
             var top = d.Layers[i]; var below = d.Layers[i - 1];
-            var merged = below.S.Clone();
-            if (top.Visible) Parallel.For(0, d.H, y => { int row = y * d.W; for (int x = 0; x < d.W; x++) merged.P[row + x] = Px.Over(merged.P[row + x], top.S.P[row + x], top.Opacity, top.Mode); });
-            d.Structural("Merge layer down", () => { below.S = merged; below.Text = null; d.Layers.RemoveAt(i); d.Active = i - 1; });
+            // v1.7: both masks become part of the pixels (a mask that's turned off just goes)
+            var merged = below.Masking == null ? below.S.Clone() : Masks.Seen(below); var ts = top.Visible ? Masks.Seen(top) : top.S;
+            if (top.Visible) Parallel.For(0, d.H, y => { int row = y * d.W; for (int x = 0; x < d.W; x++) merged.P[row + x] = Px.Over(merged.P[row + x], ts.P[row + x], top.Opacity, top.Mode); });
+            d.Structural("Merge layer down", () => { below.S = merged; below.Mask = null; below.MaskOff = false; below.Text = null; d.Layers.RemoveAt(i); d.Active = i - 1; });
         }
         public static void Flatten(Document d)
         {
-            if (d.Layers.Count == 1 && d.Layers[0].Opacity == 255 && d.Layers[0].Visible) return;
+            if (d.Layers.Count == 1 && d.Layers[0].Opacity == 255 && d.Layers[0].Visible && d.Layers[0].Mask == null) return;
             var flat = d.Flatten();
             var l = new Layer("Background", flat);
             d.Structural("Flatten", () => { d.Layers = new List<Layer> { l }; d.Active = 0; });

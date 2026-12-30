@@ -4,6 +4,17 @@ A better MS Paint for Windows 11 - Paint.NET-lite, gamer-friendly, part of the H
 adjustments with a live preview, and big pictures (8K) that stay smooth. One small exe, no install of anything else (.NET
 Framework 4.8 and WPF ship with Windows), dark and light, the Hallow accent.
 
+**New in 1.7** (layer masks, curves and levels per channel):
+- **Layer masks**: hide parts of a layer without erasing them. Add one from the Layers menu or the half-circle button under the
+  layers - showing everything, or only what's selected - and paint on it with the normal tools: black hides, white shows, grey is in
+  between, the eraser hides. The mask sits beside the layer in the list: click it to paint on the mask, click the layer's own
+  thumbnail to go back. While you're on the mask the options bar says so and the picture has an accent frame.
+- Turn a mask off and on (or Shift+click it), invert it, apply it (hidden parts are erased) or delete it; each is one undo step.
+  Masks follow resize, canvas size, crop, rotate, flip, moving a whole layer and free transform, and count in merge, flatten and
+  every export. `.hpaint` keeps them. A 1.6 or older Hallow Paint opens such a file but shows those layers whole.
+- **Curves and Levels per channel**: a Channel list (RGB, red, green, blue) in both windows, with that channel's histogram and the
+  same live preview.
+
 **New in 1.6** (more blend modes, effects):
 - **Nine more blend modes** for layers: darken, lighten, colour dodge, colour burn, difference, hue, saturation, colour and
   luminosity (13 in all), in the Layers panel and in layer properties. They work with see-through layers, merge down, flatten and
@@ -90,6 +101,12 @@ tool), quiet toggles, calmer menus and dialogs, slim scroll bars and a zoom menu
 screen, overlay, darken, lighten, colour dodge, colour burn, difference, hue, saturation, colour, luminosity** (the W3C compositing
 formulas, straight alpha, exact to 1/255). Thumbnails, double-click for properties.
 
+**Layer masks** - a grey picture the size of the layer: white shows, black hides. Brush, pencil, eraser, fill, gradient, shapes, clone,
+blur, smudge, pixelate, recolour, move, free transform, Delete and the adjustments all work on it (a colour counts as its brightness).
+Moving or transforming a whole layer takes its mask along; moving only selected pixels leaves the mask where it is. A mask made from a
+selection lets the selection go. What a bigger canvas or a move uncovers follows the mask's edge: shown if most of the edge is shown,
+else hidden. Applying a mask to a text layer turns the text into pixels. Copy takes the layer as its mask shows it.
+
 **Tools** (left palette, Paint.NET-style keys)
 
 | Tool | Key | Notes |
@@ -130,7 +147,8 @@ before it, as a step of its own.
 
 **Adjustments** (live preview, computed off the UI thread from a frozen copy; OK = one undo step, Cancel restores every pixel):
 brightness / contrast, hue / saturation / lightness, levels (input black / white, gamma, output range, with a histogram), curves
-(monotone cubic - drag, click to add, right-click to remove points), invert, black and white (Rec. 601), sharpen (unsharp mask),
+(monotone cubic - drag, click to add, right-click to remove points) - levels and curves for RGB together or for red, green or blue
+alone (the channel's own comes first, then the RGB one) -, invert, black and white (Rec. 601), sharpen (unsharp mask),
 Gaussian blur (separable, premultiplied - no dark fringes next to transparency). They work on the active layer, inside the selection.
 Auto levels (one click) measures red, green and blue together and leaves out the outermost 0.1% at each end.
 
@@ -166,14 +184,18 @@ transparency; a copied image file also pastes.
 
 A zip: `hpaint.json` (`format`, `version` 1, `app`, `width`, `height`, `active`, `layers`: `name`, `file`, `opacity` 0-255,
 `blend` normal | multiply | screen | overlay, since 1.6 also darken | lighten | color-dodge | color-burn | difference | hue |
-saturation | color | luminosity, `visible`; since 1.5 also `text` for an editable text layer - `text`, `font`, `size`,
+saturation | color | luminosity, `visible`; since 1.7 also `mask` (the mask's file) and `maskOff` true when it is turned off; since 1.5 also `text` for an editable text layer - `text`, `font`, `size`,
 `bold`, `italic`, `color` #AARRGGBB, `align` left | center | right, `x`, `y`, `smooth` - and `delay` in ms; and `animation` at the
-top), `layers/<n>.png` (straight-alpha PNG per layer, bottom first, the text drawn) and
+top), `layers/<n>.png` (straight-alpha PNG per layer, bottom first, the text drawn, not cut by its mask), since 1.7 `layers/<n>-mask.png` (grey, the size of the picture) and
 `preview.png` (flattened, at most 256 px). Opening checks sizes, layer counts and entry sizes before allocating anything.
 
 A `blend` name a version doesn't know is read as normal - nothing else is lost, and the file opens. So 1.0 to 1.5 open a 1.6 file with
 its new modes shown as normal (that's why `version` stays 1: they would refuse a higher one). Saving the file again in the older
 version writes "normal" for those layers. The preview picture inside the file shows the right look. Older files load unchanged.
+
+Layer masks are the same story: 1.0 to 1.6 skip `mask` and show the whole layer, hidden parts included; saving the file again there
+drops the mask. A mask that is missing, damaged or the wrong size doesn't stop the file from opening: that layer shows whole, and
+Hallow Paint says so. A picture without masks is saved exactly as before.
 
 ## Command line and the Hallow family
 
@@ -250,12 +272,13 @@ Ctrl+B / Ctrl+I bold / italic while typing.
   saturation / colour / luminosity 70-110 ms; a 300 px brush move on a luminosity layer 0.3 ms / p95 0.4 ms.
 - Effects (1.6), one preview of all 33 MP: vignette 25 ms, noise 15 ms, outline 80-100 ms, drop shadow 160 ms at blur 10 and 1.2 s at
   blur 100, auto levels' measuring 30 ms. Previews are computed off the UI thread; OK computes the last one once more on it.
+- Layer masks (1.7), the same full composite: 26-30 ms without a mask, 29-31 ms with one. A 300 px brush on the mask: p95 1.6 ms a move.
 - These are CPU timings; WPF then presents the updated part of the bitmap on its own render thread.
 
 ## Honest limits (vs Paint.NET / Photoshop)
 
 - 8-bit per channel, sRGB only, no colour management (ICC profiles are ignored on open), no CMYK, no 16/32-bit or HDR.
-- 13 blend modes (no soft / hard light, exclusion or dissolve); no layer masks, adjustment layers, groups, layer styles, smart objects, or non-destructive effects.
+- 13 blend modes (no soft / hard light, exclusion or dissolve); one mask per layer (no group or vector masks, no feather / density sliders for a mask, no view of the mask alone); no adjustment layers, groups, layer styles, smart objects, or non-destructive effects.
 - Selections: no "refine edge" / select subject, no quick mask, no saved selections; free transform scales, turns, skews, pulls
   corners (perspective) and warps on a 4 x 4 grid (no puppet / liquify, no flip handles). No paths / pen tool, no patterns; gradients
   are linear / radial only (no angle / diamond / noise gradients).
@@ -263,7 +286,7 @@ Ctrl+B / Ctrl+I bold / italic while typing.
   colour). Shapes are rasterised when committed; text stays editable on its own layer (no text on a path, no per-letter styles -
   one font, size and colour per text layer; no kerning / line-spacing controls).
 - Adjustments: the ones listed; no plugins, effects are vignette, noise, outline and drop shadow (no distort or
-  artistic ones), curves are one RGB curve (no per-channel), levels and auto levels have no per-channel.
+  artistic ones), auto levels has no per-channel.
 - Files: first page only of multi-page TIFF; animated GIF frames open as layers and save with their delays, but each frame is
   256 colours (Windows' encoder) and full-canvas (no frame-by-frame optimising, no onion skin or playback); no PSD; WebP / HEIC / AVIF
   only with Microsoft's Store extensions installed, and saved only where Windows has an encoder (on most PCs HEIC yes, WebP / AVIF
@@ -277,8 +300,8 @@ Ctrl+B / Ctrl+I bold / italic while typing.
 ```powershell
 .\build.ps1           # HallowPaint.exe (+ .exe.config) with Windows' own C# compiler; also copied into package\
 .\build.ps1 -Tests    # + tests\PaintTests.exe
-tests\PaintTests.exe  # 665 checks; --quick skips the 8K performance section
-.\HallowPaint.exe --snap snaps   # 170 screenshots (dark + light)
+tests\PaintTests.exe  # 794 checks; --quick skips the 8K performance section
+.\HallowPaint.exe --snap snaps   # 184 screenshots (dark + light)
 .\tools\gen-icons.ps1  # src\Icons.g.cs from the sibling apps' Font Awesome data + hand-drawn tool shapes
 .\tools\make-icon.ps1  # src\hallow.ico
 ```
@@ -295,7 +318,8 @@ and older settings files; since 1.4 tabs (own undo / view each, closing, cycling
 start page and its thumbnail cache, codec decisions on made-up codec lists plus the live ones (passing with or without the codecs),
 photo details through JPEG / TIFF / PNG saves, and the print fit maths (no printer is ever used);
 since 1.6 every blend mode and effect against values worked out by hand, on see-through layers, inside soft selections, through the
-live preview and undo, in .hpaint files (old, new and unknown modes) and at 8K. They never touch the real clipboard, never write outside `%TEMP%\HallowPaintTest<pid>` (HALLOW_PAINT_TESTDIR - the
+live preview and undo, in .hpaint files (old, new and unknown modes) and at 8K; since 1.7 layer masks (values by hand, every tool and command, random undo /
+redo runs, exports, recovery, broken files) and the per-channel levels / curves. They never touch the real clipboard, never write outside `%TEMP%\HallowPaintTest<pid>` (HALLOW_PAINT_TESTDIR - the
 app refuses other paths in that mode), never write the registry, never show a window, and delete their folder file by file.
 
 ## Privacy

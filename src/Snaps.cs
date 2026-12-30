@@ -2,7 +2,7 @@
 // (no file is opened or saved, no pipe, no settings written, a fake clipboard). Main window with layers, every tool's options, the
 // adjustment dialogs, resize / canvas size / new image / colour / layer dialogs, settings pages and a zoomed-in pixel grid; v1.2:
 // free transform, the history panel, the selection / colour range / fade dialogs, the brush's "..." panel, the narrowest window.
-// v1.6: a sheet of all blend modes, the effects on a picture and their windows.
+// v1.6: a sheet of all blend modes, the effects on a picture and their windows. v1.7: a layer mask being painted, levels / curves for one channel.
 // v1.4: tabs, the start page (with made-up recent pictures, and empty), the print dialog.
 using System;
 using System.Collections.Generic;
@@ -66,6 +66,7 @@ namespace HallowPaint
                 New14(c, dir, look);
                 New15(c, dir, look);
                 New16(c, dir, look);
+                New17(c, dir, look);
             }
         }
 
@@ -238,6 +239,23 @@ namespace HallowPaint
             return s;
         }
         // a made-up picture with four layers: a sky gradient, hills, shapes (multiply), a glow (screen, 70%), text; an ellipse selected
+        static void New17(Controller c, string dir, string look)
+        {
+            Func<string, string> P = n => Path.Combine(dir, "v17-" + n + "-" + look + ".png");
+            // the shapes hidden towards the left by a gradient on their mask, being painted
+            var d = Demo(); d.Sel = null; d.Active = 1; var w = new MainWindow(c, d); w.SelectTool("brush"); w.AddMask(false);
+            var g = new Ops.GradientOp(d); g.Draw(new Point(150, 0), new Point(720, 0), false, 0xFF000000, 0xFFFFFFFF, 1); g.End();
+            var st = new Stroke(d, StrokeKind.Brush, new BrushSettings { Size = 60, Hardness = 0.6, Opacity = 1 }, 0xFF000000); st.Begin(new Point(880, 330), 1); st.MoveTo(new Point(1070, 140), 1); st.End("Brush");
+            d.TouchAll(); w.RefreshAll();
+            Snap.Save(w, P("mask"), 1360, 860); Snap.Save(w, P("mask-narrow"), 820, 640);
+            var sheet = new Window(); Ui.Prepare(sheet); Action<string> menu = n => { var sp = new System.Windows.Controls.StackPanel { Margin = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Left }; var m = w.MaskMenu(); foreach (var i in m.Items.Cast<object>().ToList()) { m.Items.Remove(i); sp.Children.Add((UIElement)i); } sheet.Content = sp; Snap.Save(sheet, P(n), 420, 0); };
+            menu("mask-menu");
+            Masks.SetOff(d, d.ActiveLayer, true); d.EditMask(false); w.RefreshAll(); Snap.Save(w, P("mask-off"), 1360, 860);
+            Masks.Delete(d); menu("mask-menu-add");
+            // levels and curves for one channel
+            var lv = new AdjustDialog(w, AdjustKind.Levels); lv.ChannelBox.SelectedIndex = 1; Snap.Save(lv, P("levels-red"), lv.Width, 0); lv.Preview.Cancel();
+            var cu = new AdjustDialog(w, AdjustKind.Curves); cu.P.For(3).Curve.Insert(1, new[] { 110, 160 }); cu.ChannelBox.SelectedIndex = 3; cu.Preview.Update(cu.P); Snap.Save(cu, P("curves-blue"), cu.Width, 0); cu.Preview.Cancel();
+        }
         public static Document Demo()
         {
             int W = 1280, H = 800;

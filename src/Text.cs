@@ -98,7 +98,14 @@ namespace HallowPaint
             return l;
         }
         // new words / settings for a text layer (one undo step); an emptied text layer is deleted. false = nothing changed
-        public static bool Edit(Document d, Layer l, TextInfo t, string stepName)
+        public static bool Edit(Document d, Layer l, TextInfo t, string stepName) { return Edit(d, l, t, stepName, l == null ? null : l.Mask); }
+        // v1.7: moved as a whole (still editable), its mask along with it
+        public static bool Move(Document d, Layer l, int dx, int dy, string stepName)
+        {
+            var t = l.Text.Copy(); t.X += dx; t.Y += dy;
+            return Edit(d, l, t, stepName, l.Mask == null || (dx == 0 && dy == 0) ? l.Mask : Masks.Shifted(l.Mask, dx, dy));
+        }
+        static bool Edit(Document d, Layer l, TextInfo t, string stepName, Surface mask)
         {
             if (l == null || l.Text == null || t == null) return false;
             int i = d.Layers.IndexOf(l); if (i < 0) return false;
@@ -112,7 +119,7 @@ namespace HallowPaint
             var info = t.Copy(); var s = Render(info, d.W, d.H);
             // a name that came from the words follows them; one the user typed stays
             var name = l.Name == AutoName(l.Text.Text) ? AutoName(info.Text) : l.Name;
-            d.Structural(stepName ?? "Edit text", () => { l.Text = info; l.S = s; l.Name = name; });
+            d.Structural(stepName ?? "Edit text", () => { l.Text = info; l.S = s; l.Name = name; l.Mask = mask; });
             return true;
         }
         // Layers > Convert to pixels

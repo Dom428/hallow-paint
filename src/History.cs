@@ -38,15 +38,15 @@ namespace HallowPaint
                 if (Before != null && After != null)
                 {
                     // surfaces only one side holds (a resize keeps the old full-size layers alive)
-                    var a = new HashSet<Surface>(After.Layers.Select(l => l.S));
-                    foreach (var l in Before.Layers) if (!a.Contains(l.S)) b += l.S.Bytes;
-                    var bs = new HashSet<Surface>(Before.Layers.Select(l => l.S));
-                    foreach (var l in After.Layers) if (!bs.Contains(l.S)) b += l.S.Bytes;
+                    var a = Surfaces(After); var bs = Surfaces(Before);
+                    foreach (var s in bs) if (!a.Contains(s)) b += s.Bytes;
+                    foreach (var s in a) if (!bs.Contains(s)) b += s.Bytes;
                 }
                 if (HasSel) { if (SelBefore != null) b += SelBefore.Bytes; if (SelAfter != null && SelAfter != SelBefore) b += SelAfter.Bytes; }
                 return b;
             }
         }
+        static HashSet<Surface> Surfaces(DocState d) { var h = new HashSet<Surface>(); foreach (var l in d.Layers) { h.Add(l.S); if (l.Mask != null) h.Add(l.Mask); } return h; }   // v1.7: masks too
     }
 
     public class History

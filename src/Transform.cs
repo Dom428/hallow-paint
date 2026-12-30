@@ -33,18 +33,20 @@ namespace HallowPaint
         public const int WarpCells = 24;
         public string StepName { get { return Kind == TransformKind.Warp ? "Warp" : Kind == TransformKind.Perspective ? "Perspective" : Plain ? "Free transform" : "Skew"; } }
         PxRect lastDest; bool finished;
+        // v1.7: on a mask, what is lifted leaves the mask's "outside" shade; a whole layer takes its mask along (link)
+        readonly bool onMask; readonly uint outside; readonly Surface link; readonly TileBackup linkBk; readonly uint[] linkLifted;
 
         // null when there's nothing to transform (an empty layer, or "outline only" without a selection)
         public static TransformOp Start(Document d, bool outlineOnly)
         {
             if (outlineOnly && d.Sel == null) return null;
-            var src = d.Sel != null ? d.Sel.Bounds : ContentBounds(d.ActiveLayer.S);
+            var src = d.Sel != null ? d.Sel.Bounds : ContentBounds(d.Target);
             if (src.IsEmpty) return null;
             return new TransformOp(d, src, outlineOnly);
         }
         TransformOp(Document d, PxRect src, bool outlineOnly)
         {
-            Doc = d; s = d.ActiveLayer.S; bk = new TileBackup(s); sel0 = d.Sel; Src = src; OutlineOnly = outlineOnly;
+            Doc = d; s = d.Target; onMask = d.OnMask; if (onMask) outside = Masks.Outside(s); bk = new TileBackup(s); sel0 = d.Sel; Src = src; OutlineOnly = outlineOnly;
             Cx = src.X + src.W / 2.0; Cy = src.Y + src.H / 2.0;
             if (sel0 != null) { mask = new byte[src.W * src.H]; for (int y = 0; y < src.H; y++) Buffer.BlockCopy(sel0.M, (src.Y + y) * d.W + src.X, mask, y * src.W, src.W); }
             if (!outlineOnly)
@@ -52,6 +54,7 @@ namespace HallowPaint
                 lifted = s.CopyRect(src);
                 if (mask != null) for (int i = 0; i < lifted.Length; i++) lifted[i] = Ops.MoveOp.Lift(lifted[i], mask[i]);
                 bk.Ensure(src);
+                if (!onMask && sel0 == null && d.ActiveLayer.Mask != null) { link = d.ActiveLayer.Mask; outside = Masks.Outside(link); linkBk = new TileBackup(link); linkBk.Ensure(src); linkLifted = link.CopyRect(src); }
             }
             lastDest = src;
             d.Sel = null;   // the box and its handles show where things are; the selection comes back transformed
@@ -287,11 +290,15 @@ namespace HallowPaint
             var dest = DestBounds(); var changed = lastDest.Union(dest).Union(Src);
             if (OutlineOnly) { lastDest = dest; return changed; }
             bk.Ensure(dest); bk.RestoreAll(); Hole();
-            if (!Plain)
-            {
-                MeshRender(new Surface(Src.W, Src.H, lifted), false, dest, (i, p) => { s.P[i] = Px.Over(s.P[i], p, 255, BlendMode.Normal); });
-                lastDest = dest; return changed;
-            }
+            Quick(lifted, dest, (i, p) => { s.P[i] = Px.Over(s.P[i], p, 255, BlendMode.Normal); });
+            if (link != null) { linkBk.Ensure(dest); linkBk.RestoreAll(); LinkHole(); Quick(linkLifted, dest, SetLink); }
+            lastDest = dest; return changed;
+        }
+        void SetLink(int i, uint p) { link.P[i] = p | 0xFF000000; }   // the shade as it is, also where the shape's edge covers half a pixel
+        void LinkHole() { for (int y = Src.Y; y < Src.Bottom; y++) for (int x = Src.X; x < Src.Right; x++) link.P[y * link.W + x] = outside; }
+        void Quick(uint[] px, PxRect dest, Action<int, uint> put)
+        {
+            if (!Plain) { MeshRender(new Surface(Src.W, Src.H, px), false, dest, put); return; }
             double c = Math.Cos(Angle), sn = Math.Sin(Angle), isx = 1 / Sx, isy = 1 / Sy; int W = Src.W, H = Src.H;
             Action<int> row = y =>
             {
@@ -300,19 +307,19 @@ namespace HallowPaint
                     double dx = x + 0.5 - Cx, dy = y + 0.5 - Cy;
                     double u = (dx * c + dy * sn) * isx + W / 2.0, v = (-dx * sn + dy * c) * isy + H / 2.0;
                     if (u < 0 || v < 0 || u >= W || v >= H) continue;
-                    uint p = lifted[(int)v * W + (int)u]; if ((p >> 24) == 0) continue;
-                    int i = y * s.W + x; s.P[i] = Px.Over(s.P[i], p, 255, BlendMode.Normal);
+                    uint p = px[(int)v * W + (int)u]; if ((p >> 24) == 0) continue;
+                    put(y * s.W + x, p);
                 }
             };
             if (dest.Area > 40000) Parallel.For(dest.Y, dest.Bottom, row); else for (int y = dest.Y; y < dest.Bottom; y++) row(y);
-            lastDest = dest; return changed;
         }
         void Hole()
         {
             for (int y = 0; y < Src.H; y++)
                 for (int x = 0; x < Src.W; x++)
                 {
-                    int i = (Src.Y + y) * s.W + Src.X + x; s.P[i] = Ops.MoveOp.Leave(s.P[i], mask == null ? 255 : mask[y * Src.W + x]);
+                    int i = (Src.Y + y) * s.W + Src.X + x, m = mask == null ? 255 : mask[y * Src.W + x];
+                    s.P[i] = onMask ? Px.Lerp(s.P[i], outside, m) : Ops.MoveOp.Leave(s.P[i], m);
                 }
         }
 
@@ -320,7 +327,7 @@ namespace HallowPaint
         public UndoEntry Apply()
         {
             if (finished) return null; finished = true;
-            if (IsIdentity) { if (!OutlineOnly) bk.RestoreAll(); Doc.Sel = sel0; Doc.Touch(lastDest.Union(Src)); Doc.FireStructure(); return null; }
+            if (IsIdentity) { PutBack(); Doc.Sel = sel0; Doc.Touch(lastDest.Union(Src)); Doc.FireStructure(); return null; }
             var dest = DestBounds();
             Selection selAfter = null;
             if (mask != null)
@@ -337,18 +344,20 @@ namespace HallowPaint
                 bk.Ensure(dest); bk.RestoreAll(); Hole();
                 Render(lifted, dest, (i, p) => { if ((p >> 24) != 0) s.P[i] = Px.Over(s.P[i], p, 255, BlendMode.Normal); });
                 patches = bk.ChangedPatches();
+                if (link != null) { linkBk.Ensure(dest); linkBk.RestoreAll(); LinkHole(); Render(linkLifted, dest, (i, p) => { if ((p >> 24) != 0) SetLink(i, p); }); patches.AddRange(linkBk.ChangedPatches()); }
             }
-            var e = new UndoEntry { Name = OutlineOnly ? "Transform selection" : StepName, Patches = patches, Dirty = Src.Union(dest) };
+            var e = new UndoEntry { Name = OutlineOnly ? "Transform selection" : Masks.Step(StepName, onMask), Patches = patches, Dirty = Src.Union(dest) };
             if (sel0 != null) { e.HasSel = true; e.SelBefore = sel0; e.SelAfter = selAfter; }
             Doc.Sel = selAfter;
             if (patches.Count > 0 || e.HasSel) Doc.History.Push(e); else e = null;
             Doc.Touch(Src.Union(dest).Union(lastDest)); Doc.FireStructure();
             return e;
         }
+        void PutBack() { if (!OutlineOnly) bk.RestoreAll(); if (link != null) linkBk.RestoreAll(); }
         public void Cancel()
         {
             if (finished) return; finished = true;
-            if (!OutlineOnly) bk.RestoreAll();
+            PutBack();
             Doc.Sel = sel0; Doc.Touch(lastDest.Union(Src)); Doc.FireStructure();
         }
 

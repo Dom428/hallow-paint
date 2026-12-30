@@ -1,6 +1,6 @@
 // Hallow Paint - the image model: 32-bit straight-alpha pixels (uint 0xAARRGGBB, which is Bgra32 in memory), layers with opacity,
-// blend mode (v1.6: 13 of them, see Blend.cs) and visibility, the composite, and a binary selection mask. Pure code - the tests
-// check every number here exactly.
+// blend mode (v1.6: 13 of them, see Blend.cs), visibility and an optional mask (v1.7, see Masks.cs), the composite, and a selection
+// mask. Pure code - the tests check every number here exactly.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -175,9 +175,12 @@ namespace HallowPaint
         // v1.5: how long this layer shows as a frame of an animated GIF (milliseconds)
         public int Delay = DefaultDelay;
         public const int DefaultDelay = 100;
+        // v1.7: a layer mask (null = none): solid greys the size of S, white shows and black hides. Off = kept, but not at work.
+        public Surface Mask; public bool MaskOff;
+        public Surface Masking { get { return MaskOff ? null : Mask; } }
         public bool IsText { get { return Text != null; } }
         public Layer(string name, Surface s) { Name = name; S = s; }
-        public Layer Duplicate(string name) { return new Layer(name, S.Clone()) { Opacity = Opacity, Mode = Mode, Visible = Visible, Text = Text, Delay = Delay }; }
+        public Layer Duplicate(string name) { return new Layer(name, S.Clone()) { Opacity = Opacity, Mode = Mode, Visible = Visible, Text = Text, Delay = Delay, Mask = Mask == null ? null : Mask.Clone(), MaskOff = MaskOff }; }
         public static string ModeName(BlendMode m) { return Blend.Name(m); }
         public static BlendMode ParseMode(string s) { return Blend.Parse(s); }
     }
@@ -355,8 +358,21 @@ namespace HallowPaint
         public int W, H;
         public List<Layer> Layers = new List<Layer>();
         int active;
-        public int Active { get { return active; } set { active = Math.Max(0, Math.Min(Layers.Count - 1, value)); } }
+        public int Active { get { return active; } set { active = Math.Max(0, Math.Min(Layers.Count - 1, value)); LeaveMask(); } }
         public Layer ActiveLayer { get { return Layers[active]; } }
+        // v1.7: painting on the active layer's mask instead of its pixels. Picking another layer goes back to pixels.
+        Layer maskLayer;
+        void LeaveMask() { if (maskLayer != null && (Layers.Count == 0 || Layers[active] != maskLayer)) maskLayer = null; }
+        public bool OnMask { get { return maskLayer != null && maskLayer == Layers[active] && maskLayer.Mask != null; } }
+        public Surface Target { get { return OnMask ? maskLayer.Mask : ActiveLayer.S; } }
+        public void EditMask(bool on)
+        {
+            var l = on && ActiveLayer.Mask != null ? ActiveLayer : null; if (l == maskLayer) return;
+            Settle(); maskLayer = l; FireStructure();
+        }
+        // there is more here than a flat picture can hold (only .hpaint keeps it)
+        public bool HasLayers { get { return Layers.Count > 1 || Layers.Exists(l => l.Mask != null); } }
+        public string OpenNote;      // something to tell after opening (null = nothing)
         public uint[] Comp;          // the visible layers flattened (straight alpha)
         public Selection Sel;        // null = no selection (tools work everywhere)
         public readonly History History;
@@ -390,7 +406,7 @@ namespace HallowPaint
             var d = new Document(s.W, s.H); d.Layers.Add(new Layer(layerName ?? "Background", s)); d.RecomposeAll(); return d;
         }
         public PxRect Bounds { get { return new PxRect(0, 0, W, H); } }
-        public long PixelBytes { get { long b = 0; foreach (var l in Layers) b += l.S.Bytes; return b; } }
+        public long PixelBytes { get { long b = 0; foreach (var l in Layers) b += l.S.Bytes + (l.Mask == null ? 0 : l.Mask.Bytes); return b; } }
         // a coverage buffer the brush tools share (one byte per pixel, cleared after each stroke)
         public byte[] Scratch { get { if (scratch == null || scratch.Length != W * H) scratch = new byte[W * H]; return scratch; } }
         public string NextLayerName() { for (int i = Layers.Count + 1; ; i++) { var n = "Layer " + i; if (!Layers.Exists(l => l.Name == n)) return n; } }
@@ -406,7 +422,8 @@ namespace HallowPaint
                 bool first = true;
                 foreach (var l in vis)
                 {
-                    var p = l.S.P; int op = l.Opacity; var m = l.Mode;
+                    var p = l.S.P; int op = l.Opacity; var m = l.Mode; var mk = l.Masking;
+                    if (mk != null) { Masks.Row(Comp, start, end, p, mk.P, op, m, first); first = false; continue; }   // v1.7
                     if (first)
                     {
                         if (op == 255) Buffer.BlockCopy(p, start * 4, Comp, start * 4, r.W * 4);
@@ -434,15 +451,15 @@ namespace HallowPaint
         public DocState Capture()
         {
             var st = new DocState { W = W, H = H, Active = active };
-            foreach (var l in Layers) st.Layers.Add(new LayerState { L = l, Name = l.Name, S = l.S, Opacity = l.Opacity, Mode = l.Mode, Visible = l.Visible, Text = l.Text, Delay = l.Delay });
+            foreach (var l in Layers) st.Layers.Add(new LayerState { L = l, Name = l.Name, S = l.S, Opacity = l.Opacity, Mode = l.Mode, Visible = l.Visible, Text = l.Text, Delay = l.Delay, Mask = l.Mask, MaskOff = l.MaskOff });
             return st;
         }
         public void Restore(DocState st)
         {
             bool resized = st.W != W || st.H != H;
             W = st.W; H = st.H; Layers = new List<Layer>();
-            foreach (var ls in st.Layers) { var l = ls.L; l.Name = ls.Name; l.S = ls.S; l.Opacity = ls.Opacity; l.Mode = ls.Mode; l.Visible = ls.Visible; l.Text = ls.Text; l.Delay = ls.Delay; Layers.Add(l); }
-            active = Math.Max(0, Math.Min(Layers.Count - 1, st.Active));
+            foreach (var ls in st.Layers) { var l = ls.L; l.Name = ls.Name; l.S = ls.S; l.Opacity = ls.Opacity; l.Mode = ls.Mode; l.Visible = ls.Visible; l.Text = ls.Text; l.Delay = ls.Delay; l.Mask = ls.Mask; l.MaskOff = ls.MaskOff; Layers.Add(l); }
+            active = Math.Max(0, Math.Min(Layers.Count - 1, st.Active)); LeaveMask();
             if (resized) { Comp = new uint[W * H]; scratch = null; }
             RecomposeAll();
         }
@@ -473,7 +490,7 @@ namespace HallowPaint
         }
     }
 
-    public class LayerState { public Layer L; public string Name; public Surface S; public int Opacity; public BlendMode Mode; public bool Visible; public TextInfo Text; public int Delay; }
+    public class LayerState { public Layer L; public string Name; public Surface S; public int Opacity; public BlendMode Mode; public bool Visible; public TextInfo Text; public int Delay; public Surface Mask; public bool MaskOff; }
     public class DocState
     {
         public int W, H, Active;

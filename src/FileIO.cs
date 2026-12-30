@@ -1,6 +1,6 @@
 // Hallow Paint - files and the clipboard. Pictures open and save through Windows' own codecs (WIC: PNG, JPEG, BMP, GIF, TIFF; the
 // first frame of an animated GIF or a multi-page TIFF), icons export as multi-size .ico (PNG inside each size), and layered work saves
-// as .hpaint: a zip with one PNG per layer and a small JSON file (names, opacity, blend mode, visibility). Saving writes a temp file
+// as .hpaint: a zip with one PNG per layer (and per layer mask, v1.7) and a small JSON file (names, opacity, blend mode, visibility). Saving writes a temp file
 // next to the target first, then swaps it in, so a failed save never leaves half a file. Developer tests: nothing is written outside
 // HALLOW_PAINT_TESTDIR, and the clipboard is a fake one.
 using System;
@@ -243,24 +243,32 @@ namespace HallowPaint
                     // v1.5 (older versions skip these): the editable text, the GIF frame delay
                     if (l.Text != null) lj["text"] = TextLayers.ToJson(l.Text);
                     if (l.Delay != Layer.DefaultDelay) lj["delay"] = l.Delay;
+                    // v1.7: the mask, a grey PNG beside the layer's (older versions skip it and show the whole layer)
+                    if (l.Mask != null) { lj["mask"] = "layers/" + i + "-mask.png"; if (l.MaskOff) lj["maskOff"] = true; }
                     layers.Add(lj);
                     var e = z.CreateEntry(name, CompressionLevel.NoCompression);   // PNG is compressed already
-                    using (var s = e.Open()) WritePng(l.S, s);
+                    using (var s = e.Open()) WritePng(ImageIO.ToBitmap(l.S), s);
+                    if (l.Mask != null) using (var s = z.CreateEntry("layers/" + i + "-mask.png", CompressionLevel.NoCompression).Open()) WritePng(GreyBitmap(l.Mask), s);
                 }
                 var json = new JavaScriptSerializer().Serialize(new Dictionary<string, object> {
                     { "format", "hpaint" }, { "version", Version }, { "app", "Hallow Paint " + Program.Version }, { "width", d.W }, { "height", d.H }, { "active", d.Active }, { "animation", d.Animated }, { "layers", layers } });
                 using (var w = new StreamWriter(z.CreateEntry("hpaint.json").Open())) w.Write(json);
                 double k = Math.Min(1.0, 256.0 / Math.Max(d.W, d.H));
                 var flat = d.Flatten(); var prev = k < 1 ? Adjust.Resize(flat, Math.Max(1, (int)(d.W * k)), Math.Max(1, (int)(d.H * k)), Adjust.Resampling.Bicubic) : flat;
-                using (var s = z.CreateEntry("preview.png", CompressionLevel.NoCompression).Open()) WritePng(prev, s);
+                using (var s = z.CreateEntry("preview.png", CompressionLevel.NoCompression).Open()) WritePng(ImageIO.ToBitmap(prev), s);
             }
         }
         // WIC encoders need a stream they can seek in (a zip entry isn't one): encode in memory, then copy
-        static void WritePng(Surface s, Stream to)
+        static BitmapSource GreyBitmap(Surface m)
+        {
+            var g = new byte[m.P.Length]; for (int i = 0; i < g.Length; i++) g[i] = (byte)m.P[i];
+            var b = BitmapSource.Create(m.W, m.H, 96, 96, PixelFormats.Gray8, null, g, m.W); b.Freeze(); return b;
+        }
+        static void WritePng(BitmapSource s, Stream to)
         {
             using (var ms = new MemoryStream())
             {
-                var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(ImageIO.ToBitmap(s))); enc.Save(ms);
+                var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(s)); enc.Save(ms);
                 ms.Position = 0; ms.CopyTo(to);
             }
         }
@@ -297,6 +305,12 @@ namespace HallowPaint
                     l.Visible = !lj.ContainsKey("visible") || !(lj["visible"] is bool) || (bool)lj["visible"];
                     if (lj.ContainsKey("text")) l.Text = TextLayers.FromJson(lj["text"]);   // v1.5 (the saved picture stays as it is)
                     l.Delay = Math.Max(10, Math.Min(60000, Num(lj, "delay", Layer.DefaultDelay)));
+                    if (lj.ContainsKey("mask"))
+                    {
+                        // a mask that can't be read never stops the picture itself from opening
+                        l.Mask = ReadMask(z, lj["mask"] as string, w, h); l.MaskOff = l.Mask != null && lj.ContainsKey("maskOff") && lj["maskOff"] is bool && (bool)lj["maskOff"];
+                        if (l.Mask == null) d.OpenNote = "A layer mask in this file couldn't be read, so that layer shows whole.";
+                    }
                     d.Layers.Add(l);
                 }
                 d.Active = Num(j, "active", d.Layers.Count - 1);
@@ -304,6 +318,17 @@ namespace HallowPaint
                 d.RecomposeAll();
                 return d;
             }
+        }
+        static Surface ReadMask(ZipArchive z, string file, int w, int h)
+        {
+            try
+            {
+                var e = file == null ? null : z.GetEntry(file); if (e == null || e.Length > (long)w * h * 4 + 64 * 1024 * 1024) return null;
+                Surface m; using (var es = e.Open()) using (var ms = new MemoryStream()) { es.CopyTo(ms); ms.Position = 0; m = ImageIO.Decode(ms); }
+                if (m.W != w || m.H != h) return null;
+                Masks.ToGrey(m.P); return m;
+            }
+            catch (Exception x) { if (x is OutOfMemoryException) throw; return null; }
         }
         static int Num(Dictionary<string, object> j, string k, int def)
         {

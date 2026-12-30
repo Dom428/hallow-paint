@@ -145,13 +145,13 @@ namespace HallowPaint
     // Cancel puts the original pixels back, OK keeps them as one undo step.
     public class AdjustPreview
     {
-        readonly Document d; readonly Surface s, frozen; readonly PxRect r; readonly uint[] original; readonly Selection sel;
+        readonly Document d; readonly Surface s, frozen; readonly PxRect r; readonly uint[] original; readonly Selection sel; public readonly bool OnMask;   // v1.7
         public readonly AdjustKind Kind;
         CancellationTokenSource cts; int gen; public bool Synchronous; public int Runs; public double LastMs;
         public bool Pending { get; private set; }
         public AdjustPreview(Document doc, AdjustKind k)
         {
-            d = doc; Kind = k; s = doc.ActiveLayer.S; sel = doc.Sel; r = sel == null ? doc.Bounds : sel.Bounds;
+            d = doc; Kind = k; s = doc.Target; OnMask = doc.OnMask; sel = doc.Sel; r = sel == null ? doc.Bounds : sel.Bounds;
             frozen = s.Clone(); original = s.CopyRect(r);
         }
         public PxRect Rect { get { return r; } }
@@ -171,6 +171,7 @@ namespace HallowPaint
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var o = Adjust.Run(Kind, p, frozen, r, tok);
+            if (o != null && OnMask) Masks.ToGrey(o);
             if (o != null) Adjust.Mask(o, original, r, sel);
             LastMs = sw.Elapsed.TotalMilliseconds; return o;
         }
@@ -185,7 +186,7 @@ namespace HallowPaint
             if (cts != null) cts.Cancel();
             var o = Compute(p.Clone(), CancellationToken.None); done = true;
             s.PutRect(r, o);
-            d.History.Push(new UndoEntry { Name = Adjust.Title(Kind), Patches = { new RectPatch(s, r, (uint[])original.Clone()) }, Dirty = r });
+            d.History.Push(new UndoEntry { Name = Masks.Step(Adjust.Title(Kind), OnMask), Patches = { new RectPatch(s, r, (uint[])original.Clone()) }, Dirty = r });
             d.Touch(r);
         }
         public void Cancel()
@@ -207,7 +208,7 @@ namespace HallowPaint
             if (w.C.SnapMode) Preview.Synchronous = true;
             soon.Tick += (s, e) => { soon.Stop(); Preview.Update(P); };
             Body.Children.Add(Ui.Heading(Adjust.Title(k)));
-            Body.Children.Add(Ui.Small((w.Doc.Sel != null ? "Inside the selection on " : "On ") + "\"" + w.Doc.ActiveLayer.Name + "\" - the picture shows a live preview."));
+            Body.Children.Add(Ui.Small((w.Doc.Sel != null ? "Inside the selection on " : "On ") + (Preview.OnMask ? "the mask of " : "") + "\"" + w.Doc.ActiveLayer.Name + "\" - the picture shows a live preview."));
             Body.Children.Add(new Border { Height = 10 });
             switch (k)
             {
@@ -216,17 +217,21 @@ namespace HallowPaint
                 case AdjustKind.HueSaturation:
                     Add("Hue", -180, 180, 0, v => P.Hue = v); Add("Saturation", -100, 100, 0, v => P.Saturation = v); Add("Lightness", -100, 100, 0, v => P.Lightness = v); break;
                 case AdjustKind.Levels:
-                    Body.Children.Add(Histogram(w.Doc.ActiveLayer.S, Preview.Rect, 380, 90));
-                    var ib = Add("Input black", 0, 254, 0, v => P.InBlack = (int)v); var iw = Add("Input white", 1, 255, 255, v => P.InWhite = (int)v);
-                    Add("Gamma x100", 10, 500, 100, v => P.Gamma = v / 100); Add("Output black", 0, 255, 0, v => P.OutBlack = (int)v); Add("Output white", 0, 255, 255, v => P.OutWhite = (int)v);
+                    {
+                        var hist = new Border(); Action draw = () => hist.Child = Histogram(w.Doc.Target, Preview.Rect, 380, 90, Channel);
+                        ChannelRow(draw); draw(); Body.Children.Add(hist);
+                    }
+                    var ib = Add("Input black", 0, 254, 0, v => Cur.InBlack = (int)v); var iw = Add("Input white", 1, 255, 255, v => Cur.InWhite = (int)v);
+                    var gm = Add("Gamma x100", 10, 500, 100, v => Cur.Gamma = v / 100); var ob = Add("Output black", 0, 255, 0, v => Cur.OutBlack = (int)v); var ow = Add("Output white", 0, 255, 255, v => Cur.OutWhite = (int)v);
+                    channelPicked += () => { var c = Cur; ib(c.InBlack); iw(c.InWhite); gm(Math.Round(c.Gamma * 100)); ob(c.OutBlack); ow(c.OutWhite); };
                     // v1.6: the same range Adjustments > Auto levels uses, to look at and fine-tune
-                    AutoButton = Ui.GhostBtn("Auto", "Set input black and white to the darkest and brightest values in use", () => { var a = Preview.AutoRange() ?? new[] { 0, 255 }; ib(a[0]); iw(a[1]); Changed(); });
+                    AutoButton = Ui.GhostBtn("Auto", "Set input black and white to the darkest and brightest values in use", () => { if (ChannelBox != null) ChannelBox.SelectedIndex = 0; var a = Preview.AutoRange() ?? new[] { 0, 255 }; ib(a[0]); iw(a[1]); Changed(); });
                     AutoButton.Margin = new Thickness(0, 0, 8, 0); Buttons.Children.Add(AutoButton); break;
                 case AdjustKind.Curves:
                     {
-                        var ce = new CurveEditor(P.Curve, 380, () => Changed()); Body.Children.Add(ce);
-                        Body.Children.Add(Ui.Small("Drag the line to bend it. Click adds a point; right-click removes one. Applies to red, green and blue together."));
-                        resets.Add(() => { P.Curve.Clear(); P.Curve.Add(new[] { 0, 0 }); P.Curve.Add(new[] { 255, 255 }); ce.Redraw(); });
+                        var ce = new CurveEditor(P.Curve, 380, () => Changed()); ChannelRow(() => ce.Use(Cur.Curve, ChannelBrush(Channel))); Body.Children.Add(ce);
+                        Body.Children.Add(Ui.Small("Drag the line to bend it. Click adds a point; right-click removes one." + (Preview.OnMask ? "" : " A channel's own curve comes first, then the RGB one.")));
+                        resets.Add(() => { P.Curve.Clear(); P.Curve.Add(new[] { 0, 0 }); P.Curve.Add(new[] { 255, 255 }); ce.Use(Cur.Curve, ChannelBrush(Channel)); });
                         break;
                     }
                 case AdjustKind.Sharpen:
@@ -255,13 +260,24 @@ namespace HallowPaint
                     ShapeNote("a shadow"); Add("Right", -200, 200, 8, v => P.Dx = (int)v); Add("Down", -200, 200, 8, v => P.Dy = (int)v); Add("Blur", 0, 100, 10, v => P.Radius = v);
                     ColorRow("Shadow colour", Add("Opacity", 0, 100, 50, v => P.Opacity = v)); break;
             }
-            var reset = Ui.GhostBtn("Reset", "Back to no change", () => { foreach (var a in resets) a(); Changed(); }); reset.Margin = new Thickness(0, 0, 8, 0);
+            var reset = Ui.GhostBtn("Reset", "Back to no change", () => { P.Channels = null; foreach (var a in resets) a(); Changed(); }); reset.Margin = new Thickness(0, 0, 8, 0);
             Buttons.Children.Add(reset);
             AddOkCancel("OK", () => { soon.Stop(); Preview.Commit(P); committed = true; return true; });
             Closed += (s, e) => { soon.Stop(); if (!committed) Preview.Cancel(); };
             if (k == AdjustKind.GaussianBlur || k == AdjustKind.Sharpen || k >= AdjustKind.Vignette) Changed();
         }
         public Button AutoButton;
+        // ---- v1.7: levels and curves for all three channels together (0) or for red, green or blue alone. Not on a mask, which is only grey.
+        public int Channel; public ComboBox ChannelBox; Action channelPicked;
+        AdjustParams Cur { get { return P.For(Channel); } }
+        static Brush ChannelBrush(int c) { return c == 0 ? (Brush)Accent.Brush : Ops.Solid(c == 1 ? 0xFFE5484D : c == 2 ? 0xFF2FA866 : 0xFF4C8DF6); }
+        void ChannelRow(Action show)
+        {
+            if (Preview.OnMask) return;
+            ChannelBox = Combo(new[] { "RGB (all three)", "Red", "Green", "Blue" }, 0, 170);
+            ChannelBox.SelectionChanged += (s, e) => { Channel = Math.Max(0, ChannelBox.SelectedIndex); show(); if (channelPicked != null) channelPicked(); };
+            Body.Children.Add(Row("Channel", ChannelBox, null));
+        }
         // v1.6: outline and shadow need something see-through to land on - say so when the layer has nothing of the kind
         void ShapeNote(string what)
         {
@@ -302,11 +318,11 @@ namespace HallowPaint
             Body.Children.Add(g); return put;
         }
         // the brightness histogram of the area being adjusted (sampled, so it's quick on big pictures)
-        static UIElement Histogram(Surface s, PxRect r, double w, double h)
+        static UIElement Histogram(Surface s, PxRect r, double w, double h, int channel)
         {
             var bins = new long[256]; long step = Math.Max(1, r.Area / 400000);
             long n = 0;
-            for (int y = r.Y; y < r.Bottom; y++) for (int x = r.X; x < r.Right; x++) { if (n++ % step != 0) continue; uint c = s.P[y * s.W + x]; if (Px.A(c) == 0) continue; bins[Px.Luma(c)]++; }
+            for (int y = r.Y; y < r.Bottom; y++) for (int x = r.X; x < r.Right; x++) { if (n++ % step != 0) continue; uint c = s.P[y * s.W + x]; if (Px.A(c) == 0) continue; bins[channel == 0 ? Px.Luma(c) : (int)(c >> (24 - 8 * channel)) & 255]++; }
             long max = Math.Max(1, bins.Max());
             var g = new StreamGeometry();
             using (var c = g.Open())
@@ -316,7 +332,7 @@ namespace HallowPaint
                 c.LineTo(new Point(w, h), true, false);
             }
             g.Freeze();
-            var p = new Path { Data = g, Fill = Ui.Res("Muted"), Opacity = 0.75 };
+            var p = new Path { Data = g, Fill = channel == 0 ? Ui.Res("Muted") : ChannelBrush(channel), Opacity = 0.75 };
             return new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(8), Padding = new Thickness(5), Margin = new Thickness(0, 0, 0, 8), Child = new Canvas { Width = w - 10, Height = h, Children = { p }, ClipToBounds = true } };
         }
         public static void Show(MainWindow w, AdjustKind k)
@@ -329,7 +345,7 @@ namespace HallowPaint
     // a small curves editor: points in 0..255 both ways
     public class CurveEditor : Border
     {
-        readonly List<int[]> pts; readonly Canvas canvas; readonly double size; readonly Action changed; int dragging = -1;
+        List<int[]> pts; Brush line = Accent.Brush; readonly Canvas canvas; readonly double size; readonly Action changed; int dragging = -1;
         public CurveEditor(List<int[]> points, double sz, Action onChange)
         {
             pts = points; size = sz - 10; changed = onChange;
@@ -353,6 +369,7 @@ namespace HallowPaint
             canvas.MouseRightButtonDown += (s, e) => { var i = Nearest(ToCurve(e.GetPosition(canvas))); if (i > 0 && i < pts.Count - 1) { pts.RemoveAt(i); Redraw(); changed(); } };
             Redraw();
         }
+        public void Use(List<int[]> points, Brush colour) { pts = points; line = colour; dragging = -1; Redraw(); }   // v1.7: another channel
         int[] ToCurve(Point p) { return new[] { (int)Math.Round(Math.Max(0, Math.Min(255, p.X / canvas.Width * 255))), (int)Math.Round(Math.Max(0, Math.Min(255, (1 - p.Y / canvas.Height) * 255))) }; }
         Point ToPoint(double x, double y) { return new Point(x / 255 * canvas.Width, (1 - y / 255) * canvas.Height); }
         int Nearest(int[] p) { for (int i = 0; i < pts.Count; i++) if (Math.Abs(pts[i][0] - p[0]) <= 8 && Math.Abs(pts[i][1] - p[1]) <= 12) return i; return -1; }
@@ -362,7 +379,7 @@ namespace HallowPaint
             var grid = Ui.Res("Line");
             for (int i = 1; i < 4; i++) { canvas.Children.Add(new Line { X1 = canvas.Width * i / 4, X2 = canvas.Width * i / 4, Y1 = 0, Y2 = canvas.Height, Stroke = grid }); canvas.Children.Add(new Line { Y1 = canvas.Height * i / 4, Y2 = canvas.Height * i / 4, X1 = 0, X2 = canvas.Width, Stroke = grid }); }
             canvas.Children.Add(new Line { X1 = 0, Y1 = canvas.Height, X2 = canvas.Width, Y2 = 0, Stroke = grid, StrokeDashArray = new DoubleCollection { 3, 3 } });
-            var lut = Adjust.CurveLut(pts); var pl = new Polyline { Stroke = Accent.Brush, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
+            var lut = Adjust.CurveLut(pts); var pl = new Polyline { Stroke = line, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
             for (int i = 0; i < 256; i += 5) pl.Points.Add(ToPoint(i, lut[i])); pl.Points.Add(ToPoint(255, lut[255]));
             canvas.Children.Add(pl);
             foreach (var p in pts) { var pt = ToPoint(p[0], p[1]); var e = new Ellipse { Width = 10, Height = 10, Fill = Ui.Res("Text"), Stroke = Ui.Res("Bg"), StrokeThickness = 2 }; Canvas.SetLeft(e, pt.X - 5); Canvas.SetTop(e, pt.Y - 5); canvas.Children.Add(e); }
@@ -602,7 +619,7 @@ namespace HallowPaint
         void Changed() { soon.Stop(); soon.Start(); }
         public Selection Result()
         {
-            var px = SampleImage ? doc.Comp : doc.ActiveLayer.S.P;
+            var px = SampleImage ? doc.Comp : doc.Target.P;
             var s = SelectOps.ColorRange(px, doc.W, doc.H, Color, Fuzz, Soft);
             if (s == null) return Mode == SelMode.Replace || Mode == SelMode.Intersect ? null : orig;
             return Selection.Combine(orig, s, Mode);
